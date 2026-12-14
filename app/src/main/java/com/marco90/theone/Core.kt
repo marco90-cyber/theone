@@ -214,9 +214,12 @@ class Game(val players: Int, val rules: Rules, private val rnd: Random = Random.
         if (!over) turn = next(p)
     }
 
+    /** Con la pesca a oltranza si pesca solo se non si ha nulla da giocare. */
+    val canTake get() = !over && !roulette && drawn == null && (!rules.drawUntil || pending > 0 || playable().isEmpty())
+
     /** Pesca (o incassa le carte accumulate). */
     fun take() {
-        check(!over && !roulette && drawn == null)
+        check(canTake)
         if (pending > 0) { takePending(); return }
         val p = turn
         var n = 0

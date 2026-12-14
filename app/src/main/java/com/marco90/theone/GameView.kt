@@ -360,7 +360,7 @@ class GameView(context: Context) : View(context) {
         val deck = RectF(deckX - 40f, cy - 60f, deckX + 40f, cy + 60f)
         CardArt.back(c, RectF(deck).apply { offset(-5f, -5f) })
         CardArt.back(c, deck)
-        if (mine && !g.roulette && g.drawn == null) {
+        if (mine && g.canTake) {
             buttons += Button(deck) { act(g) { g.take() } }
             CardArt.text(c, if (g.pending > 0) "Prendi +${g.pending}" else "Pesca", deckX, cy + 78f, 15f, YELLOW)
         }

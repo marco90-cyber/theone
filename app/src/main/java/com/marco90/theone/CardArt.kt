@@ -120,7 +120,7 @@ object CardArt {
             // Quattro angoli colorati: è un jolly.
             val x = if (i % 2 == 0) inner.left + w * .13f else inner.right - w * .13f
             val y = if (i < 2) inner.top + w * .13f else inner.bottom - w * .13f
-            if (i == 1 || i == 2) shape(c, i, x, y, w * .07f, SUITS[i])
+            if (i > 0) shape(c, i, x, y, w * .07f, SUITS[i])
         }
         val cx = r.centerX()
         val cy = r.centerY()
@@ -165,7 +165,7 @@ object CardArt {
                 caption = "ROULETTE"
             }
             else -> {
-                text(c, small, cx, cy, w * if (card.kind.draw >= 10) .34f else .42f, ink, weight = .1f)
+                text(c, small, cx, cy, w * if (card.kind.draw >= 10) .34f else .42f, ink, weight = if (card.isWild) 0f else .1f)
                 if (card.kind == Kind.REVERSE4) caption = "GIRA"
             }
         }

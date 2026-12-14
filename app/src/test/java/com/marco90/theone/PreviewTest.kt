@@ -59,6 +59,32 @@ class PreviewTest {
         save(sheet, "carte")
     }
 
+    /** Tanti tocchi a caso, con più spesso mazzo, mano e riquadri: l'app non deve mai cadere. */
+    @Test
+    fun tocchiACaso() {
+        val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val main = shadowOf(Looper.getMainLooper())
+        main.idleFor(Duration.ofMillis(100))
+        val v = (activity.findViewById<ViewGroup>(android.R.id.content)).getChildAt(0)
+        val h = v.height / (v.width / 360f)
+        val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(b)
+        val rnd = kotlin.random.Random(7)
+        repeat(3000) {
+            // I bottoni nascono quando si disegna.
+            v.draw(canvas)
+            val (x, y) = when (rnd.nextInt(10)) {
+                0, 1, 2, 3 -> rnd.nextInt(10, 350).toFloat() to h - rnd.nextInt(40, 140)
+                4 -> 128f to h * .42f
+                5, 6 -> rnd.nextInt(50, 320).toFloat() to h * .3f + rnd.nextInt(60, 260)
+                7 -> rnd.nextInt(20, 340).toFloat() to h - 190f
+                else -> rnd.nextInt(0, 360).toFloat() to rnd.nextInt(60, h.toInt()).toFloat()
+            }
+            tap(v, x, y)
+            main.idleFor(Duration.ofMillis(rnd.nextLong(100, 1500)))
+        }
+    }
+
     @Test
     fun schermate() {
         val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()

@@ -187,7 +187,7 @@ class GameView(context: Context) : View(context) {
         for (e in g.events) when (e) {
             is Event.Played -> {
                 val (x, y) = seat(e.player)
-                flights += Flight(e.card, x, y, discardX, centerY, t, if (e.player == 0) 72f else 30f, 80f)
+                flights += Flight(e.card, x, y, discardX, centerY, t, if (e.player == 0) 80f else 30f, 88f)
                 shownTop = before
                 landedAt = t + 340
                 delay = 300
@@ -195,7 +195,7 @@ class GameView(context: Context) : View(context) {
             }
             is Event.Drew -> {
                 val (x, y) = seat(e.player)
-                repeat(min(e.count, 8)) { flights += Flight(null, deckX, centerY, x, y, t + delay + it * 80L, 80f, if (e.player == 0) 72f else 30f) }
+                repeat(min(e.count, 8)) { flights += Flight(null, deckX, centerY, x, y, t + delay + it * 80L, 72f, if (e.player == 0) 80f else 30f) }
                 told += "${NAMES[e.player]}: +${e.count}"
                 if (e.player == 0) drawnCards += e.count
             }
@@ -250,14 +250,22 @@ class GameView(context: Context) : View(context) {
 
     // ---- pezzi di interfaccia ----
 
-    private val deckX get() = 112f
-    private val discardX get() = 248f
-    private val centerY get() = h * .44f
+    private val deckX get() = 254f
+    private val discardX get() = 150f
+    private val centerY get() = h * .5f
 
     private fun seat(p: Int): Pair<Float, Float> {
         if (p == 0) return W / 2 to h - 70f
         val n = (game?.players ?: 2) - 1
-        return W / n * (p - .5f) to 164f
+        val sy = h * .3f
+        val spots = when (n) {
+            1 -> listOf(W / 2 to 104f)
+            2 -> listOf(44f to sy, W - 44f to sy)
+            3 -> listOf(44f to sy, W / 2 to 104f, W - 44f to sy)
+            4 -> listOf(44f to sy, 126f to 104f, 234f to 104f, W - 44f to sy)
+            else -> listOf(44f to sy, 84f to 104f, 180f to 104f, 276f to 104f, W - 44f to sy)
+        }
+        return spots[(p - 1).coerceIn(0, spots.size - 1)]
     }
 
     private fun panel(c: Canvas, r: RectF, radius: Float = 14f) = CardArt.gbox(c, r, radius, PANEL_TOP, PANEL_BOT, 1.5f, EDGE)
@@ -468,8 +476,7 @@ class GameView(context: Context) : View(context) {
         val pulse = if (ambient) .5f + .5f * sin(t / 230.0).toFloat() else .5f
 
         // Tavolo.
-        val oval = RectF(-70f, 120f, W + 70f, h - 150f)
-        CardArt.gbox(c, oval, 260f, 0xFF1D3D6A.toInt(), 0xFF132A4D.toInt(), 2.5f, 0x44FFFFFF)
+        CardArt.gbox(c, RectF(-60f, 70f, W + 60f, h - 170f), 240f, 0xFF1D3D6A.toInt(), 0xFF132A4D.toInt(), 2.5f, 0x44FFFFFF)
 
         // Barra in alto.
         CardArt.icon(c, "menu", 28f, 26f, 9f, WHITE)
@@ -478,66 +485,63 @@ class GameView(context: Context) : View(context) {
         CardArt.text(c, title, W / 2, 24f, 19f, if (mine) GOLD else WHITE)
         CardArt.text(c, MODES[mode], W / 2, 44f, 11f, GREY)
 
-        // Avversari.
-        val n = g.players - 1
+        // Avversari: ai lati e in alto.
         for (p in 1 until g.players) {
-            val x = seat(p).first
+            val (x, y) = seat(p)
             val count = g.hands[p].size
             val active = g.turn == p && !done
-            val ay = 96f
-            if (active) CardArt.glow(c, x, ay, 46f + pulse * 6f, 0xAAFFC93C.toInt())
+            if (active) CardArt.glow(c, x, y, 46f + pulse * 6f, 0xAAFFC93C.toInt())
             val mood = when { g.out[p] -> 3; count <= 2 -> 1; count >= 15 -> 2; else -> 0 }
-            CardArt.dot(c, x, ay, 29f, if (active) GOLD else 0xFF2F4A72.toInt())
-            CardArt.avatar(c, p, x, ay, 26f, mood)
-            CardArt.text(c, NAMES[p], x, 134f, 14f, WHITE)
+            CardArt.dot(c, x, y, 28f, if (active) GOLD else 0xFF2F4A72.toInt())
+            CardArt.avatar(c, p, x, y, 25f, mood)
+            CardArt.text(c, NAMES[p], x, y + 40f, 13f, WHITE)
             if (g.out[p]) {
-                CardArt.text(c, "FUORI", x, 168f, 15f, 0xFFFF6F7D.toInt())
+                CardArt.text(c, "FUORI", x, y + 68f, 14f, 0xFFFF6F7D.toInt())
             } else {
                 val m = min(count, 5)
                 for (i in 0 until m) {
                     c.save()
-                    c.rotate((i - (m - 1) / 2f) * 9f, x, 188f)
-                    CardArt.back(c, RectF(x - 12f, 150f, x + 12f, 186f), false)
+                    c.rotate((i - (m - 1) / 2f) * 9f, x, y + 94f)
+                    CardArt.back(c, RectF(x - 12f, y + 56f, x + 12f, y + 92f), false)
                     c.restore()
                 }
-                val chip = RectF(x - 22f, 192f, x + 22f, 210f)
-                CardArt.box(c, chip, 9f, 0xAA0A1424.toInt(), 1f, EDGE)
-                CardArt.text(c, "$count", x, 201f, 12f, if (count == 1) GOLD else WHITE)
+                CardArt.box(c, RectF(x - 20f, y + 98f, x + 20f, y + 115f), 8.5f, 0xAA0A1424.toInt(), 1f, EDGE)
+                CardArt.text(c, "$count", x, y + 106.5f, 12f, if (count == 1) GOLD else WHITE)
             }
         }
 
-        // Centro.
+        // Centro: scarti al centro, mazzo a destra.
         val cy = centerY
         val top = shownTop ?: g.top
-        val halo = if (g.roulette) 0xFFFFFFFF.toInt() else SUITS[g.color]
-        CardArt.glow(c, discardX, cy, 100f, alpha(halo, 0x90))
+        val halo = if (g.roulette) 0xFFFFFFFF.toInt() else CLASSIC[g.color]
+        CardArt.glow(c, discardX, cy, 110f, alpha(halo, 0xA0))
         val since = (t - landedAt).toFloat()
         if (since in 0f..500f) {
             val k = since / 500f
             CardArt.stroke(c, alpha(Color.WHITE, ((1 - k) * 180).toInt()), 4f)
-            c.drawCircle(discardX, cy, 60f + k * 60f, CardArt.pen)
+            c.drawCircle(discardX, cy, 62f + k * 60f, CardArt.pen)
         }
-        val deck = RectF(deckX - 40f, cy - 60f, deckX + 40f, cy + 60f)
+        val deck = RectF(deckX - 36f, cy - 54f, deckX + 36f, cy + 54f)
         val canTake = mine && g.canTake
-        for (i in 2 downTo 1) CardArt.back(c, RectF(deck).apply { offset(-i * 3f, -i * 3f) })
+        for (i in 2 downTo 1) CardArt.back(c, RectF(deck).apply { offset(i * 3f, -i * 3f) })
         if (canTake) {
             CardArt.glow(c, deckX, cy, 70f + pulse * 8f, 0x66FFC93C)
             buttons += Button(deck) { act(g) { g.take() } }
         }
         CardArt.back(c, RectF(deck).apply { if (canTake) inset(-pulse * 2f, -pulse * 3f) })
-        if (canTake) CardArt.text(c, if (g.pending > 0) "Prendi +${g.pending}" else "Pesca", deckX, cy + 80f, 15f, GOLD)
-        else CardArt.text(c, "${g.pileSize}", deckX, cy + 80f, 13f, GREY)
-        CardArt.face(c, top, RectF(discardX - 40f, cy - 60f, discardX + 40f, cy + 60f))
-        val chip = RectF(discardX - 44f, cy + 70f, discardX + 44f, cy + 92f)
-        CardArt.box(c, chip, 11f, 0xAA0A1424.toInt(), 1.5f, SUITS[g.color])
-        CardArt.shape(c, g.color, chip.left + 16f, chip.centerY(), 6f, SUITS[g.color])
+        if (canTake) CardArt.text(c, if (g.pending > 0) "Prendi +${g.pending}" else "Pesca", deckX, cy + 76f, 14f, GOLD)
+        else CardArt.text(c, "${g.pileSize}", deckX, cy + 76f, 13f, GREY)
+        CardArt.face(c, top, RectF(discardX - 44f, cy - 66f, discardX + 44f, cy + 66f))
+        val chip = RectF(discardX - 44f, cy + 78f, discardX + 44f, cy + 100f)
+        CardArt.box(c, chip, 11f, 0xAA0A1424.toInt(), 1.5f, CLASSIC[g.color])
+        CardArt.dot(c, chip.left + 16f, chip.centerY(), 6f, CLASSIC[g.color], 1.5f, Color.WHITE)
         CardArt.text(c, SUIT_NAMES[g.color], chip.left + 30f, chip.centerY(), 12f, WHITE, align = Paint.Align.LEFT)
 
-        // Freccia del giro.
-        val rx = (discardX - deckX) / 2 - 22f
-        val ry = 50f
+        // Freccia del giro, sopra le carte.
+        val rx = (deckX - discardX) / 2 + 6f
+        val ry = 30f
         val ax = (deckX + discardX) / 2
-        val ay = cy - 66f
+        val ay = cy - 78f
         val dir = g.direction
         CardArt.stroke(c, alpha(GOLD, 140 + (pulse * 100).toInt()), 4f)
         c.drawArc(RectF(ax - rx, ay - ry, ax + rx, ay + ry), 200f, 140f, false, CardArt.pen)
@@ -548,27 +552,24 @@ class GameView(context: Context) : View(context) {
         c.save()
         c.translate(ax + (rx * cos(th)).toFloat(), ay + (ry * sin(th)).toFloat())
         c.rotate(Math.toDegrees(atan2(ty, tx).toDouble()).toFloat())
-        val head = Path().apply { moveTo(8f, 0f); lineTo(-5f, -7f); lineTo(-5f, 7f); close() }
-        val hp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GOLD }
-        c.drawPath(head, hp)
+        c.drawPath(Path().apply { moveTo(8f, 0f); lineTo(-5f, -7f); lineTo(-5f, 7f); close() }, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GOLD })
         c.restore()
 
         if (g.pending > 0) {
-            val bx = discardX + 52f
-            val by = cy - 64f
-            CardArt.glow(c, bx, by, 34f + pulse * 5f, 0xAAFF3B3B.toInt())
-            CardArt.dot(c, bx, by, 22f, 0xFFE24B4B.toInt(), 3f, Color.WHITE)
-            CardArt.text(c, "+${g.pending}", bx, by, 18f, Color.WHITE)
+            val bx = discardX - 50f
+            val by2 = cy - 62f
+            CardArt.glow(c, bx, by2, 34f + pulse * 5f, 0xAAFF3B3B.toInt())
+            CardArt.dot(c, bx, by2, 22f, 0xFFE24B4B.toInt(), 3f, Color.WHITE)
+            CardArt.text(c, "+${g.pending}", bx, by2, 18f, Color.WHITE)
         }
 
         // Messaggio.
-        val my = cy + 120f
-        val pill = RectF(30f, my - 17f, W - 30f, my + 17f)
-        CardArt.box(c, pill, 17f, 0xB30A1424.toInt(), 1.5f, EDGE)
+        val my = cy + 128f
+        CardArt.box(c, RectF(30f, my - 16f, W - 30f, my + 16f), 16f, 0xB30A1424.toInt(), 1.5f, EDGE)
         CardArt.text(c, message, W / 2, my, if (message.length > 34) 12f else 14.5f, WHITE)
 
         // Bottoni sopra la mano.
-        val by = h - 212f
+        val by = h - 214f
         val hand = g.hands[0]
         val nearOne = hand.size == 2 || hand.any { card -> card.kind == Kind.DISCARD_ALL && hand.count { it.color == card.color } == hand.size - 1 }
         if (mine && g.rules.callOne && nearOne) {
@@ -579,9 +580,9 @@ class GameView(context: Context) : View(context) {
         }
 
         // La mia mano a ventaglio; si scorre col dito quando è lunga.
-        val cw = 72f
-        val ch = 108f
-        val step = if (hand.size > 1) max(30f, min(58f, (W - 24f - cw) / (hand.size - 1))) else 0f
+        val cw = 80f
+        val ch = 120f
+        val step = if (hand.size > 1) max(30f, min(62f, (W - 24f - cw) / (hand.size - 1))) else 0f
         val span = cw + step * max(0, hand.size - 1)
         maxScroll = max(0f, span - (W - 24f))
         scroll = scroll.coerceIn(0f, maxScroll)
@@ -592,17 +593,17 @@ class GameView(context: Context) : View(context) {
             val cx = left + i * step + cw / 2
             val dx = ((cx - W / 2) / (W / 2)).coerceIn(-1.3f, 1.3f)
             val bob = if (ok && ambient) sin(t / 300.0 + i).toFloat() * 2.5f else 0f
-            val cyc = h - ch / 2 - 28f - (if (ok) 20f else 0f) + dx * dx * 16f + bob
+            val cyc = h - ch / 2 - 26f - (if (ok) 20f else 0f) + dx * dx * 16f + bob
             c.save()
             c.rotate(dx * 7f, cx, cyc)
             val r = RectF(cx - cw / 2, cyc - ch / 2, cx + cw / 2, cyc + ch / 2)
-            if (ok) CardArt.box(c, RectF(r).apply { inset(-4f, -4f) }, 14f, alpha(GOLD, 120 + (pulse * 100).toInt()), 2.5f, GOLD)
+            if (ok) CardArt.box(c, RectF(r).apply { inset(-4f, -4f) }, 15f, alpha(GOLD, 120 + (pulse * 100).toInt()), 2.5f, GOLD)
             CardArt.face(c, card, r)
-            if (mine && !ok) CardArt.box(c, r, cw * .14f, 0x88101830.toInt())
+            if (mine && !ok) CardArt.box(c, r, cw * .15f, 0x88101830.toInt())
             c.restore()
             buttons += Button(RectF(cx - cw / 2, cyc - ch / 2, cx + cw / 2, cyc + ch / 2)) { choose(card) }
         }
-        CardArt.text(c, "${hand.size} carte", W / 2, h - 10f, 12f, if (mine) GOLD else GREY)
+        CardArt.text(c, "${hand.size} carte", W / 2, h - 9f, 12f, if (mine) GOLD else GREY)
 
         // Carte in volo.
         var flying = false
@@ -654,7 +655,7 @@ class GameView(context: Context) : View(context) {
                 for (i in 0..3) {
                     val x = 40f + (i % 2) * 142f
                     val y = top + 66f + (i / 2) * 92f
-                    gloss(c, RectF(x, y, x + 140f, y + 80f), SUIT_NAMES[i], intArrayOf(lighter(SUITS[i], .2f), darker(SUITS[i], .3f)), 17f, null) {
+                    gloss(c, RectF(x, y, x + 140f, y + 80f), SUIT_NAMES[i], intArrayOf(lighter(CLASSIC[i], .2f), darker(CLASSIC[i], .3f)), 17f, null) {
                         if (g.roulette) act(g) { g.spin(i) }
                         else { chosenColor = i; ask = Ask.NONE; commit(-1) }
                     }

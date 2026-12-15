@@ -14,6 +14,7 @@ import kotlin.math.sin
 
 val INK = 0xFF141022.toInt()
 val SUITS = intArrayOf(0xFFF2545B.toInt(), 0xFFFFB81F.toInt(), 0xFF22B573.toInt(), 0xFF2F8FFF.toInt())
+val CLASSIC = intArrayOf(0xFFE3303A.toInt(), 0xFFFFC20E.toInt(), 0xFF2BA84A.toInt(), 0xFF1F6FD0.toInt())
 val SUIT_NAMES = arrayOf("ROSSO", "GIALLO", "VERDE", "BLU")
 
 fun mix(a: Int, b: Int, t: Float): Int {
@@ -154,119 +155,124 @@ object CardArt {
         box(c, s, radius, 0x44000000)
     }
 
+    /** Dorso scuro con il logo TheOne. */
     fun back(c: Canvas, r: RectF, shadow: Boolean = true) {
         val w = r.width()
-        if (shadow) softShadow(c, r, w * .14f)
-        box(c, r, w * .14f, Color.WHITE, w * .03f)
-        val inner = RectF(r).apply { inset(w * .07f, w * .07f) }
-        gbox(c, inner, w * .1f, BACKS[backStyle][0], BACKS[backStyle][1])
+        val rad = w * .15f
+        if (shadow) softShadow(c, r, rad)
+        box(c, r, rad, Color.WHITE, w * .03f)
+        val inner = RectF(r).apply { inset(w * .06f, w * .06f) }
+        gbox(c, inner, w * .1f, 0xFF2A2352.toInt(), 0xFF0D0A1F.toInt())
+        val accent = BACKS[backStyle][0]
         val rim = RectF(inner).apply { inset(w * .05f, w * .05f) }
-        stroke(c, 0x55FFFFFF, w * .02f)
+        stroke(c, alpha(accent, 190), w * .025f)
         c.drawRoundRect(rim, w * .07f, w * .07f, line)
-        burst(c, r.centerX(), r.centerY(), w * .36f, w * .23f, 10, 0xFFFFE27A.toInt(), 0xFFF29A00.toInt())
-        text(c, "1", r.centerX(), r.centerY(), w * .38f, Color.WHITE, INK, .12f)
+        val cx = r.centerX()
+        val cy = r.centerY()
+        val badge = RectF(cx - w * .36f, cy - w * .26f, cx + w * .36f, cy + w * .26f)
+        gbox(c, badge, w * .12f, accent, BACKS[backStyle][1], w * .02f, Color.WHITE)
+        if (w >= 44f) {
+            text(c, "THE", cx, cy - w * .13f, w * .12f, 0xFFFFE27A.toInt(), INK, .2f)
+            text(c, "ONE", cx, cy + w * .06f, w * .21f, 0xFFFFE27A.toInt(), INK, .2f, shader = gold(cy + w * .06f, w * .21f))
+        } else text(c, "1", cx, cy, w * .3f, 0xFFFFE27A.toInt(), INK, .2f)
+    }
+
+    private val WHITE_INK = Color.WHITE
+
+    private fun symbol(c: Canvas, card: Card, cx: Float, cy: Float, w: Float) {
+        when (card.kind) {
+            Kind.NUMBER -> bigText(c, card.number.toString(), cx, cy, w * .62f)
+            Kind.SKIP -> ban(c, cx, cy, w * .24f, w * .09f)
+            Kind.SKIP_ALL -> { ban(c, cx - w * .1f, cy - w * .08f, w * .17f, w * .07f); ban(c, cx + w * .1f, cy + w * .1f, w * .17f, w * .07f) }
+            Kind.REVERSE -> arrows(c, cx, cy, w * .24f, w * .085f)
+            Kind.DISCARD_ALL -> {
+                for (i in -1..1) {
+                    c.save(); c.rotate(i * 20f, cx, cy + w * .3f)
+                    box(c, RectF(cx - w * .12f, cy - w * .22f, cx + w * .12f, cy + w * .14f), w * .035f, Color.WHITE, w * .03f)
+                    c.restore()
+                }
+            }
+            Kind.WILD -> wheel(c, cx, cy, w * .3f)
+            Kind.ROULETTE -> { wheel(c, cx, cy, w * .3f); bigText(c, "?", cx, cy, w * .4f) }
+            else -> {
+                if (card.isWild) wheel(c, cx, cy, w * .3f)
+                bigText(c, "+${card.kind.draw}", cx, cy, if (card.kind.draw >= 10) w * .32f else w * .4f)
+            }
+        }
+    }
+
+    private fun bigText(c: Canvas, s: String, x: Float, y: Float, size: Float) {
+        text(c, s, x + size * .04f, y + size * .05f, size, 0x66000000, 0x66000000, .16f)
+        text(c, s, x, y, size, Color.WHITE, INK, .16f)
+    }
+
+    private fun index(c: Canvas, card: Card, x: Float, y: Float, w: Float) {
+        when (card.kind) {
+            Kind.NUMBER -> text(c, card.number.toString(), x, y, w * .26f, Color.WHITE, INK, .18f)
+            Kind.SKIP -> ban(c, x, y, w * .09f, w * .035f)
+            Kind.SKIP_ALL -> ban(c, x, y, w * .09f, w * .035f)
+            Kind.REVERSE -> arrows(c, x, y, w * .1f, w * .035f)
+            Kind.DISCARD_ALL -> box(c, RectF(x - w * .06f, y - w * .09f, x + w * .06f, y + w * .09f), w * .02f, Color.WHITE, w * .02f)
+            Kind.WILD, Kind.ROULETTE -> wheel(c, x, y, w * .09f)
+            else -> text(c, "+${card.kind.draw}", x, y, w * if (card.kind.draw >= 10) .17f else .2f, Color.WHITE, INK, .18f)
+        }
     }
 
     fun face(c: Canvas, card: Card, r: RectF, shadow: Boolean = true) {
         val w = r.width()
         val h = r.height()
-        val rad = w * .14f
+        val rad = w * .15f
         if (shadow) softShadow(c, r, rad)
-        val main = if (card.isWild) 0xFF2B2358.toInt() else SUITS[card.color]
+        val main = if (card.isWild) 0xFF1B1730.toInt() else CLASSIC[card.color]
         box(c, r, rad, Color.WHITE, w * .03f)
-        val inner = RectF(r).apply { inset(w * .07f, w * .07f) }
-        gbox(c, inner, w * .1f, if (card.isWild) 0xFF3D3380.toInt() else lighter(main, .25f), if (card.isWild) 0xFF161034.toInt() else darker(main, .22f))
-        // Riflesso diagonale.
+        val inner = RectF(r).apply { inset(w * .06f, w * .06f) }
+        gbox(c, inner, w * .1f, lighter(main, if (card.isWild) .12f else .14f), darker(main, if (card.isWild) .3f else .16f))
         c.save()
-        val clip = Path().apply { addRoundRect(inner, w * .1f, w * .1f, Path.Direction.CW) }
-        c.clipPath(clip)
-        val gl = Path().apply {
-            moveTo(inner.left, inner.top); lineTo(inner.right, inner.top)
-            lineTo(inner.left, inner.top + h * .5f); close()
-        }
-        fill.color = 0x2AFFFFFF
-        c.drawPath(gl, fill)
+        c.clipPath(Path().apply { addRoundRect(inner, w * .1f, w * .1f, Path.Direction.CW) })
+        fill.color = 0x26FFFFFF
+        c.drawPath(Path().apply {
+            moveTo(inner.left, inner.top); lineTo(inner.right, inner.top); lineTo(inner.left, inner.top + h * .46f); close()
+        }, fill)
         c.restore()
-        if (card.isWild) for (i in 1..3) {
-            val x = if (i % 2 == 0) inner.left + w * .13f else inner.right - w * .13f
-            val y = if (i < 2) inner.top + w * .13f else inner.bottom - w * .13f
-            shape(c, i, x, y, w * .07f, SUITS[i])
-        }
         val cx = r.centerX()
         val cy = r.centerY()
-        dot(c, cx, cy, w * .33f, Color.WHITE, w * .03f, darker(main, .45f))
-        val ink = if (card.isWild) INK else darker(main, .08f)
-        val small = when (card.kind) {
-            Kind.NUMBER -> card.number.toString()
-            Kind.SKIP -> "Ø"
-            Kind.REVERSE -> "⇄"
-            Kind.DISCARD_ALL -> "✕"
-            Kind.SKIP_ALL -> "ØØ"
-            Kind.WILD -> "★"
-            Kind.ROULETTE -> "?"
-            else -> "+${card.kind.draw}"
-        }
-        var caption = ""
-        when (card.kind) {
-            Kind.NUMBER -> {
-                text(c, small, cx, cy, w * .52f, ink, weight = .1f)
-                if (card.number == 6 || card.number == 9) box(c, RectF(cx - w * .12f, cy + w * .21f, cx + w * .12f, cy + w * .25f), 2f, INK)
-            }
-            Kind.SKIP -> { ban(c, cx, cy, w * .2f, ink, w * .08f); caption = "SALTA" }
-            Kind.SKIP_ALL -> {
-                ban(c, cx - w * .08f, cy - w * .06f, w * .14f, ink, w * .055f)
-                ban(c, cx + w * .08f, cy + w * .08f, w * .14f, ink, w * .055f)
-                caption = "TUTTI"
-            }
-            Kind.REVERSE -> { arrows(c, cx, cy, w * .2f, ink, w * .075f); caption = "GIRA" }
-            Kind.DISCARD_ALL -> {
-                for (i in -1..1) {
-                    c.save()
-                    c.rotate(i * 18f, cx, cy + w * .3f)
-                    box(c, RectF(cx - w * .1f, cy - w * .17f, cx + w * .1f, cy + w * .13f), w * .03f, ink, w * .025f)
-                    c.restore()
-                }
-                caption = "SCARTA"
-            }
-            Kind.WILD -> { wheel(c, cx, cy, w * .25f); caption = "COLORE" }
-            Kind.ROULETTE -> {
-                wheel(c, cx, cy, w * .25f)
-                text(c, "?", cx, cy, w * .36f, Color.WHITE, INK, .16f)
-                caption = "ROULETTE"
-            }
-            else -> {
-                text(c, small, cx, cy, w * if (card.kind.draw >= 10) .34f else .42f, ink, weight = if (card.isWild) 0f else .1f)
-                if (card.kind == Kind.REVERSE4) caption = "GIRA"
-            }
-        }
-        if (caption.isNotEmpty()) text(c, caption, cx, cy + h * .29f, w * .14f, Color.WHITE, INK, .16f)
-        val tx = r.left + w * .2f
-        val ty = r.top + w * .24f
-        text(c, small, tx, ty, w * if (small.length > 2) .17f else .23f, Color.WHITE, INK, .16f)
-        if (!card.isWild) shape(c, card.color, tx, ty + w * .24f, w * .07f, Color.WHITE)
+        // Alone morbido dietro al simbolo.
+        glow(c, cx, cy, w * .5f, alpha(lighter(main, .45f), if (card.isWild) 70 else 120))
+        symbol(c, card, cx, cy, w)
+        index(c, card, r.left + w * .2f, r.top + w * .21f, w)
+        c.save()
+        c.rotate(180f, cx, cy)
+        index(c, card, r.left + w * .2f, r.top + w * .21f, w)
+        c.restore()
     }
 
-    private fun ban(c: Canvas, x: Float, y: Float, r: Float, color: Int, strokeW: Float) {
-        stroke(c, color, strokeW)
-        c.drawCircle(x, y, r, line)
-        c.drawLine(x - r * .7f, y + r * .7f, x + r * .7f, y - r * .7f, line)
+    private fun ban(c: Canvas, x: Float, y: Float, r: Float, strokeW: Float) {
+        for (pass in 0..1) {
+            stroke(c, if (pass == 0) INK else Color.WHITE, if (pass == 0) strokeW * 1.7f else strokeW)
+            c.drawCircle(x, y, r, line)
+            c.drawLine(x - r * .7f, y + r * .7f, x + r * .7f, y - r * .7f, line)
+        }
     }
 
-    fun arrows(c: Canvas, x: Float, y: Float, s: Float, color: Int, strokeW: Float) {
-        stroke(c, color, strokeW)
-        for (d in intArrayOf(1, -1)) {
-            val yy = y - d * s * .45f
-            c.drawLine(x - d * s, yy, x + d * s, yy, line)
-            c.drawLine(x + d * s, yy, x + d * s * .45f, yy - s * .4f, line)
-            c.drawLine(x + d * s, yy, x + d * s * .45f, yy + s * .4f, line)
+    private fun arrows(c: Canvas, x: Float, y: Float, s: Float, strokeW: Float) {
+        for (pass in 0..1) {
+            stroke(c, if (pass == 0) INK else Color.WHITE, if (pass == 0) strokeW * 1.7f else strokeW)
+            for (d in intArrayOf(1, -1)) {
+                val yy = y - d * s * .45f
+                c.drawLine(x - d * s, yy, x + d * s, yy, line)
+                c.drawLine(x + d * s, yy, x + d * s * .45f, yy - s * .4f, line)
+                c.drawLine(x + d * s, yy, x + d * s * .45f, yy + s * .4f, line)
+            }
         }
     }
 
     private fun wheel(c: Canvas, x: Float, y: Float, r: Float) {
         val oval = RectF(x - r, y - r, x + r, y + r)
-        for (i in 0..3) { fill.color = SUITS[i]; c.drawArc(oval, i * 90f, 90f, true, fill) }
-        stroke(c, INK, r * .12f)
+        for (i in 0..3) { fill.color = CLASSIC[i]; c.drawArc(oval, i * 90f - 90f, 90f, true, fill) }
+        stroke(c, Color.WHITE, r * .16f)
         c.drawCircle(x, y, r, line)
+        stroke(c, INK, r * .07f)
+        c.drawCircle(x, y, r + r * .1f, line)
     }
 
     /** Faccina: [mood] 0 tranquillo, 1 contento, 2 nei guai, 3 fuori. */

@@ -101,7 +101,7 @@ class PreviewTest {
         v.startGame(1)
         main.idleFor(Duration.ofMillis(100))
         shot(v, "partita")
-        tap(v, 112f, h * .44f)
+        tap(v, 254f, h * .5f)
         repeat(8) {
             main.idleFor(Duration.ofMillis(1200))
         }

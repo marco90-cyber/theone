@@ -14,7 +14,7 @@ import kotlin.math.sin
 
 val INK = 0xFF141022.toInt()
 val SUITS = intArrayOf(0xFFF2545B.toInt(), 0xFFFFB81F.toInt(), 0xFF22B573.toInt(), 0xFF2F8FFF.toInt())
-val CLASSIC = intArrayOf(0xFFE3303A.toInt(), 0xFFFFC20E.toInt(), 0xFF2BA84A.toInt(), 0xFF1F6FD0.toInt())
+val CLASSIC = intArrayOf(0xFFE8281E.toInt(), 0xFFF5D800.toInt(), 0xFF2EA52E.toInt(), 0xFF1F5FD0.toInt())
 val SUIT_NAMES = arrayOf("ROSSO", "GIALLO", "VERDE", "BLU")
 
 fun mix(a: Int, b: Int, t: Float): Int {
@@ -223,25 +223,26 @@ object CardArt {
         val h = r.height()
         val rad = w * .15f
         if (shadow) softShadow(c, r, rad)
-        val main = if (card.isWild) 0xFF1B1730.toInt() else CLASSIC[card.color]
+        val main = if (card.isWild) 0xFF2A2540.toInt() else CLASSIC[card.color]
         box(c, r, rad, Color.WHITE, w * .03f)
         val inner = RectF(r).apply { inset(w * .06f, w * .06f) }
-        gbox(c, inner, w * .1f, lighter(main, if (card.isWild) .12f else .14f), darker(main, if (card.isWild) .3f else .16f))
+        gbox(c, inner, w * .1f, 0xFF1C1C20.toInt(), 0xFF050507.toInt())
         c.save()
         c.clipPath(Path().apply { addRoundRect(inner, w * .1f, w * .1f, Path.Direction.CW) })
-        fill.color = 0x26FFFFFF
+        fill.color = 0x16FFFFFF
         c.drawPath(Path().apply {
-            moveTo(inner.left, inner.top); lineTo(inner.right, inner.top); lineTo(inner.left, inner.top + h * .46f); close()
+            moveTo(inner.left, inner.top); lineTo(inner.right, inner.top); lineTo(inner.left, inner.top + h * .4f); close()
         }, fill)
         c.restore()
         val cx = r.centerX()
         val cy = r.centerY()
-        // Alone morbido dietro al simbolo.
-        glow(c, cx, cy, w * .5f, alpha(lighter(main, .45f), if (card.isWild) 70 else 120))
-        stroke(c, 0xCCFFFFFF.toInt(), w * .03f)
-        c.drawOval(RectF(inner.left + w * .09f, inner.top + h * .1f, inner.right - w * .09f, inner.bottom - h * .1f), line)
-        stroke(c, alpha(Color.BLACK, 40), w * .02f)
-        c.drawOval(RectF(inner.left + w * .13f, inner.top + h * .13f, inner.right - w * .13f, inner.bottom - h * .13f), line)
+        // Ovale pieno del colore (palette scura): anello dritto, mio.
+        val oval = RectF(inner.left + w * .1f, inner.top + h * .1f, inner.right - w * .1f, inner.bottom - h * .1f)
+        if (!card.isWild) {
+            gbox(c, oval, oval.width() / 2f, lighter(main, .12f), darker(main, .12f))
+            stroke(c, 0x66FFFFFF, w * .02f)
+            c.drawOval(RectF(oval).apply { inset(w * .03f, w * .03f) }, line)
+        }
         symbol(c, card, cx, cy, w)
         index(c, card, r.left + w * .2f, r.top + w * .21f, w)
         c.save()

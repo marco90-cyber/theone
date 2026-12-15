@@ -77,11 +77,8 @@ class GameView(context: Context) : View(context) {
     private var drawnCards = 0
     private var dealEnd = 0L
     private var dealStart = 0L
-    private var popText = ""
-    private var popAt = -10000L
-    private var popColor = 0
-    private var popSub = ""
-    private var popBig = false
+    private class Pop(val text: String, val sub: String, val color: Int, val at: Long, val big: Boolean)
+    private val pops = mutableListOf<Pop>()
 
     /** Per le prove: se falso le carte sono già distribuite. */
     var animateDeal = true
@@ -179,7 +176,7 @@ class GameView(context: Context) : View(context) {
         flights.clear()
         shownTop = g.top
         message = "Tocca a te!"
-        popAt = -10000L
+        pops.clear()
         val t0 = now()
         dealStart = t0
         val total = g.players * HAND
@@ -218,6 +215,7 @@ class GameView(context: Context) : View(context) {
     private fun act(g: Game, move: () -> Unit) {
         val before = g.top
         val who = g.turn
+        val wasRoulette = g.roulette
         g.events.clear()
         move()
         flights.clear()
@@ -234,6 +232,10 @@ class GameView(context: Context) : View(context) {
                 delay = FLY.toLong()
                 if (e.player == 0) turns++
                 popFor(g, e.card, t + FLY.toLong())
+                if (e.card.isWild && e.card.kind != Kind.ROULETTE) {
+                    val who2 = if (e.player == 0) "Scegli" else NAMES[e.player] + " sceglie"
+                    setPop("COLORE: ${SUIT_NAMES[g.color].uppercase()}", "$who2 ${SUIT_NAMES[g.color].lowercase()}", CLASSIC[g.color], t + FLY.toLong(), false)
+                }
             }
             is Event.Drew -> {
                 val (x, y) = seat(e.player)
@@ -242,8 +244,14 @@ class GameView(context: Context) : View(context) {
                 if (e.count >= 2) setPop(if (e.player == 0) "PESCHI +${e.count}" else "${NAMES[e.player].uppercase()} PESCA +${e.count}", "", 0xFFFF5252.toInt(), t, false)
                 if (e.player == 0) drawnCards += e.count
             }
-            is Event.Out -> told += if (e.player == 0) "Sei fuori!" else "${NAMES[e.player]} è fuori!"
-            is Event.Swapped -> told += "${NAMES[e.a]} scambia la mano con ${NAMES[e.b]}"
+            is Event.Out -> {
+                told += if (e.player == 0) "Sei fuori!" else "${NAMES[e.player]} è fuori!"
+                setPop(if (e.player == 0) "SEI FUORI!" else "${NAMES[e.player].uppercase()} È FUORI!", "", 0xFFFF5252.toInt(), t + delay + FLY.toLong(), false)
+            }
+            is Event.Swapped -> {
+                told += "${NAMES[e.a]} scambia la mano con ${NAMES[e.b]}"
+                setPop("SCAMBIO!", "${NAMES[e.a]} ↔ ${NAMES[e.b]}", GOLD, t + delay + FLY.toLong(), false)
+            }
             is Event.Rotated -> told += "Le mani girano!"
             is Event.Forgot -> told += if (e.player == 0) "Non hai detto ONE!" else "${NAMES[e.player]} si è scordato ONE!"
             is Event.Skipped -> {
@@ -251,6 +259,9 @@ class GameView(context: Context) : View(context) {
                 setPop(if (e.player == 0) "SALTI!" else "${NAMES[e.player].uppercase()} SALTA!", "", GOLD, t + delay + FLY.toLong() / 2, false)
             }
             is Event.Won -> {}
+        }
+        if (wasRoulette && !g.roulette) {
+            setPop("COLORE: ${SUIT_NAMES[g.color].uppercase()}", (if (who == 0) "Scegli " else NAMES[who] + " sceglie ") + SUIT_NAMES[g.color].lowercase(), CLASSIC[g.color], t + 200L, false)
         }
         for (e in g.events) if (e is Event.Played && g.rules.callOne && !g.out[e.player] && g.hands[e.player].size == 1 &&
             g.events.none { it is Event.Forgot && it.player == e.player }) {
@@ -282,7 +293,7 @@ class GameView(context: Context) : View(context) {
             Kind.REVERSE4 -> "GIRA +4!"
             Kind.WILD6 -> "+6"
             Kind.WILD10 -> "+10"
-            Kind.WILD -> "COLORE!"
+            Kind.WILD -> ""
             Kind.DISCARD_ALL -> "SCARTA!"
             Kind.SKIP_ALL -> "SALTA TUTTI!"
             Kind.ROULETTE -> "ROULETTE!"
@@ -292,12 +303,10 @@ class GameView(context: Context) : View(context) {
         setPop(text, "", if (card.isWild) GOLD else CLASSIC[card.color], at, false)
     }
 
+    /** Le scritte si mettono in fila, così si leggono una dopo l'altra. */
     private fun setPop(text: String, sub: String, color: Int, at: Long, big: Boolean) {
-        popText = text
-        popSub = sub
-        popColor = color
-        popAt = at
-        popBig = big
+        val start = max(at, (pops.maxOfOrNull { it.at } ?: 0L) + 1500L)
+        pops += Pop(text, sub, color, start, big)
     }
 
     private fun choose(card: Card) {
@@ -864,9 +873,11 @@ class GameView(context: Context) : View(context) {
             postInvalidateOnAnimation()
         }
 
-        // Scritte grandi: carte speciali, salti, THE ONE!.
-        val age = (t - popAt).toFloat()
-        if (age in 0f..POP && !done) {
+        // Scritte grandi: carte speciali, salti, colori, THE ONE!.
+        pops.removeAll { t - it.at > POP }
+        for (pop in pops) {
+            val age = (t - pop.at).toFloat()
+            if (age < 0f || done) continue
             val k = age / POP
             val grow = if (age < 250f) .5f + age / 500f else 1f + (age - 250f) / 8000f
             val alphaV = if (k < .75f) 255 else ((1 - k) / .25f * 255).toInt()
@@ -874,14 +885,14 @@ class GameView(context: Context) : View(context) {
             val py = cy - 30f - k * 20f
             c.save()
             c.scale(grow, grow, W / 2, py)
-            val size = if (popBig) 56f else if (popText.length > 9) 30f else 42f
-            if (popBig) CardArt.box(c, RectF(18f, py - 50f, W - 18f, py + (if (popSub.isNotEmpty()) 66f else 50f)), 26f, 0xB3081A55.toInt(), 3f, GOLD)
-            CardArt.text(c, popText, W / 2, py, size, Color.WHITE, 0xFF081A55.toInt(), .28f, shader = CardArt.gold(py, size), glow = alpha(popColor, 220))
-            if (popSub.isNotEmpty()) CardArt.text(c, popSub, W / 2, py + 44f, 20f, Color.WHITE, 0xFF081A55.toInt(), .2f)
+            val size = if (pop.big) 56f else if (pop.text.length > 9) 30f else 42f
+            if (pop.big) CardArt.box(c, RectF(18f, py - 50f, W - 18f, py + (if (pop.sub.isNotEmpty()) 66f else 50f)), 26f, 0xB3081A55.toInt(), 3f, GOLD)
+            CardArt.text(c, pop.text, W / 2, py, size, Color.WHITE, 0xFF081A55.toInt(), .28f, shader = CardArt.gold(py, size), glow = alpha(pop.color, 220))
+            if (pop.sub.isNotEmpty()) CardArt.text(c, pop.sub, W / 2, py + 44f, 19f, Color.WHITE, 0xFF081A55.toInt(), .2f)
             c.restore()
             c.restore()
-            postInvalidateOnAnimation()
         }
+        if (pops.isNotEmpty() && !done) postInvalidateOnAnimation()
 
         if (!flying) overlay(c, g, t)
         else if (ask != Ask.NONE || done) postInvalidateOnAnimation()

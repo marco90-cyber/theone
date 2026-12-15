@@ -81,6 +81,7 @@ object CardArt {
     }
 
     fun gbox(c: Canvas, r: RectF, radius: Float, top: Int, bottom: Int, stroke: Float = 0f, strokeColor: Int = INK) {
+        fill.color = Color.WHITE
         fill.shader = vgrad(r, top, bottom)
         c.drawRoundRect(r, radius, radius, fill)
         fill.shader = null
@@ -102,6 +103,7 @@ object CardArt {
     }
 
     fun glow(c: Canvas, x: Float, y: Float, radius: Float, color: Int) {
+        fill.color = Color.WHITE
         fill.shader = RadialGradient(x, y, radius, color, alpha(color, 0), Shader.TileMode.CLAMP)
         c.drawCircle(x, y, radius, fill)
         fill.shader = null
@@ -141,6 +143,7 @@ object CardArt {
     fun burst(c: Canvas, x: Float, y: Float, outer: Float, inner: Float, points: Int, top: Int, bottom: Int) {
         val p = Path()
         star(p, x, y, outer, inner, points)
+        fill.color = Color.WHITE
         fill.shader = LinearGradient(x, y - outer, x, y + outer, top, bottom, Shader.TileMode.CLAMP)
         c.drawPath(p, fill)
         fill.shader = null
@@ -270,6 +273,7 @@ object CardArt {
     fun avatar(c: Canvas, who: Int, x: Float, y: Float, r: Float, mood: Int) {
         val skins = intArrayOf(0xFF8FE3CF.toInt(), 0xFFFFA8C5.toInt(), 0xFFFFD166.toInt(), 0xFF9DB4FF.toInt(), 0xFFC6F27A.toInt())
         val skin = if (mood == 3) Color.GRAY else skins[(who - 1).coerceAtLeast(0) % 5]
+        fill.color = Color.WHITE
         fill.shader = RadialGradient(x - r * .3f, y - r * .4f, r * 1.4f, lighter(skin, .45f), skin, Shader.TileMode.CLAMP)
         c.drawCircle(x, y, r, fill)
         fill.shader = null
@@ -367,6 +371,7 @@ object CardArt {
             cubicTo(x + s * .4f, y + s * .1f, x + s * .2f, y + s * .3f, x, y + s * .3f)
             cubicTo(x - s * .2f, y + s * .3f, x - s * .4f, y + s * .1f, x - s * .4f, y - s * .45f); close()
         }
+        fill.color = Color.WHITE
         fill.shader = LinearGradient(x, y - s * .45f, x, y + s * .3f, g1, g2, Shader.TileMode.CLAMP)
         c.drawPath(bowl, fill)
         fill.shader = null

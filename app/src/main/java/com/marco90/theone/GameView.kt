@@ -380,7 +380,7 @@ class GameView(context: Context) : View(context) {
         CardArt.icon(c, "people", 208f, fy + 6f, 8f, 0xFF4A9BE8.toInt())
         CardArt.text(c, "$opponents", 224f, fy + 9f, 14f, WHITE, align = Paint.Align.LEFT)
         CardArt.trophy(c, 262f, fy + 5f, 15f)
-        CardArt.text(c, "$w", 274f, fy + 9f, 14f, WHITE, align = Paint.Align.LEFT)
+        CardArt.text(c, "$w", 279f, fy + 9f, 14f, WHITE, align = Paint.Align.LEFT)
         CardArt.icon(c, "bars", 314f, fy + 8f, 8f, 0xFFFFB81F.toInt())
         CardArt.text(c, if (w + l == 0) "–" else "${w * 100 / (w + l)}%", 326f, fy + 9f, 14f, WHITE, align = Paint.Align.LEFT)
     }
@@ -677,7 +677,7 @@ class GameView(context: Context) : View(context) {
         val out = g.out[0]
         background(c)
         val cx = W / 2
-        val cy = 160f
+        val cy = 135f
         // Raggi e alone.
         if (win) {
             c.save()
@@ -698,7 +698,7 @@ class GameView(context: Context) : View(context) {
         CardArt.glow(c, cx, cy, 170f, if (win) 0x88FFC93C.toInt() else 0x55E24B4B)
         if (win) {
             val s = 1f + if (ambient) sin(t / 400.0).toFloat() * .02f else 0f
-            CardArt.trophy(c, cx, cy + 6f, 150f * s)
+            CardArt.trophy(c, cx, cy + 6f, 135f * s)
         } else {
             CardArt.avatar(c, if (g.winner > 0) g.winner else 3, cx, cy, 58f, if (out) 3 else 1)
         }

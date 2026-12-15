@@ -121,6 +121,14 @@ class GameView(context: Context) : View(context) {
 
     fun startGame(m: Int) = start(m)
 
+    /** Per le prove: il giocatore gioca l'ultima carta e vince. */
+    fun debugWin() {
+        val g = game ?: return
+        val last = Card(9999, g.top.color, Kind.NUMBER, 3)
+        g.rig(List(g.players) { if (it == 0) listOf(last) else g.hands[it].toList() }, Card(9998, g.top.color, Kind.NUMBER, 5))
+        act(g) { g.play(last) }
+    }
+
     fun autoplayAll() {
         val g = game ?: return
         var n = 0
@@ -261,7 +269,7 @@ class GameView(context: Context) : View(context) {
         val rad = r.height() * .28f
         CardArt.box(c, RectF(r).apply { offset(0f, 3f) }, rad, 0x66000000)
         CardArt.gbox(c, r, rad, col[0], col[1], 1.5f, darker(col[1], .45f))
-        CardArt.box(c, RectF(r.left + 3f, r.top + 3f, r.right - 3f, r.centerY()), rad * .8f, 0x26FFFFFF)
+        CardArt.box(c, RectF(r.left + 3f, r.top + 3f, r.right - 3f, r.top + r.height() * .4f), rad * .7f, 0x1AFFFFFF)
         val iconX = r.left + r.height() * .55f
         if (icon != null) CardArt.icon(c, icon, iconX, r.centerY(), r.height() * .2f, textColor)
         if (icon != null) CardArt.text(c, label, iconX + r.height() * .45f, r.centerY(), size, textColor, align = Paint.Align.LEFT)
@@ -277,7 +285,7 @@ class GameView(context: Context) : View(context) {
             val seg = RectF(r.left + i * w + 3f, r.top + 3f, r.left + (i + 1) * w - 3f, r.bottom - 3f)
             if (i == selected) {
                 CardArt.gbox(c, seg, seg.height() * .3f, BLUE[0], BLUE[1])
-                CardArt.box(c, RectF(seg.left + 2f, seg.top + 2f, seg.right - 2f, seg.centerY()), seg.height() * .25f, 0x22FFFFFF)
+                CardArt.box(c, RectF(seg.left + 2f, seg.top + 2f, seg.right - 2f, seg.top + seg.height() * .4f), seg.height() * .2f, 0x1AFFFFFF)
             }
             CardArt.text(c, s, seg.centerX(), seg.centerY(), 14f, if (i == selected) Color.WHITE else GREY)
             buttons += Button(seg) { pick(i) }
@@ -697,8 +705,8 @@ class GameView(context: Context) : View(context) {
         val title = if (win) "VITTORIA!" else if (out) "SEI FUORI!" else "SCONFITTA"
         val ty = 290f
         val shader = if (win) CardArt.gold(ty, 46f) else null
-        CardArt.text(c, title, cx, ty, 46f, if (win) Color.WHITE else 0xFFFF7A86.toInt(), if (win) 0xFF7A1F10.toInt() else 0xFF3A0A12.toInt(), .2f, shader = shader, glow = if (win) 0xAAFF9A00.toInt() else 0)
-        if (!win && !out) CardArt.text(c, "Vince ${NAMES[g.winner]}", cx, ty + 30f, 16f, WHITE)
+        CardArt.text(c, title, cx, ty, if (win) 46f else 40f, if (win) Color.WHITE else 0xFFFF7A86.toInt(), if (win) 0xFF7A1F10.toInt() else 0xFF3A0A12.toInt(), .2f, shader = shader, glow = if (win) 0xAAFF9A00.toInt() else 0)
+        if (!win && !out) CardArt.text(c, "Vince ${NAMES[g.winner]}", cx, ty + 36f, 16f, WHITE)
 
         val pr = RectF(24f, ty + 50f, W - 24f, ty + 50f + 4 * 40f + 12f)
         panel(c, pr, 16f)

@@ -109,5 +109,9 @@ class PreviewTest {
         v.autoplayAll()
         main.idleFor(Duration.ofMillis(1500))
         shot(v, "fine")
+        v.startGame(0)
+        v.debugWin()
+        main.idleFor(Duration.ofMillis(1800))
+        shot(v, "vittoria")
     }
 }

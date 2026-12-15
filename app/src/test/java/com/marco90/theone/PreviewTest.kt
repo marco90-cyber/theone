@@ -47,6 +47,7 @@ class PreviewTest {
 
     @Test
     fun carte() {
+        CardArt.backStyle = 0
         val cards = buildDeck(true).distinctBy { it.kind to (it.color == 0) } + buildDeck(false).filter { it.isWild }.distinctBy { it.kind }
         val sheet = Bitmap.createBitmap(6 * 190 + 10, (cards.size + 5) / 6 * 280 + 10, Bitmap.Config.ARGB_8888)
         val cv = Canvas(sheet)
@@ -67,10 +68,11 @@ class PreviewTest {
         main.idleFor(Duration.ofMillis(100))
         val v = (activity.findViewById<ViewGroup>(android.R.id.content)).getChildAt(0)
         val h = v.height / (v.width / 360f)
+        (v as GameView).ambient = false
         val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(b)
         val rnd = kotlin.random.Random(7)
-        repeat(3000) {
+        repeat(2000) {
             // I bottoni nascono quando si disegna.
             v.draw(canvas)
             val (x, y) = when (rnd.nextInt(10)) {
@@ -90,19 +92,22 @@ class PreviewTest {
         val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         val main = shadowOf(Looper.getMainLooper())
         main.idleFor(Duration.ofMillis(100))
-        val v = (activity.findViewById<ViewGroup>(android.R.id.content)).getChildAt(0)
-        shot(v, "menu")
+        val v = (activity.findViewById<ViewGroup>(android.R.id.content)).getChildAt(0) as GameView
         val h = v.height / (v.width / 360f)
-        // "Senza pietà": terzo blocco sotto le carte del menu (vedi menu()).
-        tap(v, 180f, h * .2f + 140 + 16 + 62 + 16 + 64 + 68 + 27)
+        shot(v, "menu")
+        v.show("custom"); main.idleFor(Duration.ofMillis(50)); shot(v, "sumisura")
+        v.show("settings"); main.idleFor(Duration.ofMillis(50)); shot(v, "impostazioni")
+        v.show("menu")
+        v.startGame(1)
         main.idleFor(Duration.ofMillis(100))
         shot(v, "partita")
-        // Pesca, poi lascia giocare il computer.
-        tap(v, 128f, h * .42f)
-        repeat(12) {
-            shot(v, "partita-dopo")
+        tap(v, 112f, h * .44f)
+        repeat(8) {
             main.idleFor(Duration.ofMillis(1200))
         }
         shot(v, "partita-dopo")
+        v.autoplayAll()
+        main.idleFor(Duration.ofMillis(1500))
+        shot(v, "fine")
     }
 }

@@ -23,6 +23,9 @@ private enum class Screen { MENU, CONFIG, CUSTOM, SETTINGS, STATS, GAME }
 private enum class Ask { NONE, COLOR, TARGET, QUIT }
 
 private const val W = 360f
+private const val FLY = 650f
+private const val STEP = 120L
+private const val POP = 2200f
 private val NAMES = arrayOf("Tu", "Pino", "Lulù", "Gigi", "Mimì", "Rocco")
 private val MODES = arrayOf("Classica", "Senza pietà", "Su misura")
 private val LEVELS = arrayOf("Facile", "Normale", "Difficile")
@@ -77,6 +80,8 @@ class GameView(context: Context) : View(context) {
     private var popText = ""
     private var popAt = -10000L
     private var popColor = 0
+    private var popSub = ""
+    private var popBig = false
 
     /** Per le prove: se falso le carte sono già distribuite. */
     var animateDeal = true
@@ -179,11 +184,11 @@ class GameView(context: Context) : View(context) {
         dealStart = t0
         val total = g.players * HAND
         if (animateDeal) {
-            dealEnd = t0 + total * 90L + 420
+            dealEnd = t0 + total * STEP + FLY.toLong() + 400
             for (k in 0 until total) {
                 val p = k % g.players
                 val (x, y) = seat(p)
-                flights += Flight(null, deckX, centerY, x, y, t0 + k * 90L, 72f, if (p == 0) 80f else 30f)
+                flights += Flight(null, deckX, centerY, x, y, t0 + k * STEP, 72f, if (p == 0) 80f else 30f)
             }
         } else dealEnd = 0
         schedule()
@@ -193,14 +198,14 @@ class GameView(context: Context) : View(context) {
     /** Carte già arrivate al giocatore [p] mentre si distribuisce. */
     private fun shown(g: Game, p: Int, t: Long): Int =
         if (t >= dealEnd) g.hands[p].size
-        else min(g.hands[p].size, (0 until HAND).count { dealStart + (it * g.players + p) * 90L + 320 <= t })
+        else min(g.hands[p].size, (0 until HAND).count { dealStart + (it * g.players + p) * STEP + FLY.toLong() <= t })
 
     private fun finished(g: Game) = g.over || g.out[0]
 
     private fun schedule() {
         removeCallbacks(botTurn)
         val g = game ?: return
-        if (running && screen == Screen.GAME && ask != Ask.QUIT && !finished(g) && g.turn != 0) postDelayed(botTurn, max(1100L, dealEnd - now() + 700))
+        if (running && screen == Screen.GAME && ask != Ask.QUIT && !finished(g) && g.turn != 0) postDelayed(botTurn, max(2300L, dealEnd - now() + 900))
     }
 
     private fun playBot() {
@@ -225,23 +230,31 @@ class GameView(context: Context) : View(context) {
                 val (x, y) = seat(e.player)
                 flights += Flight(e.card, x, y, discardX, centerY, t, if (e.player == 0) 80f else 30f, 88f)
                 shownTop = before
-                landedAt = t + 340
-                delay = 300
+                landedAt = t + FLY.toLong()
+                delay = FLY.toLong()
                 if (e.player == 0) turns++
-                popFor(g, e.card, t + 300)
+                popFor(g, e.card, t + FLY.toLong())
             }
             is Event.Drew -> {
                 val (x, y) = seat(e.player)
-                repeat(min(e.count, 8)) { flights += Flight(null, deckX, centerY, x, y, t + delay + it * 80L, 72f, if (e.player == 0) 80f else 30f) }
+                repeat(min(e.count, 8)) { flights += Flight(null, deckX, centerY, x, y, t + delay + it * 170L, 72f, if (e.player == 0) 80f else 30f) }
                 told += "${NAMES[e.player]}: +${e.count}"
+                if (e.count >= 2) setPop(if (e.player == 0) "PESCHI +${e.count}" else "${NAMES[e.player].uppercase()} PESCA +${e.count}", "", 0xFFFF5252.toInt(), t, false)
                 if (e.player == 0) drawnCards += e.count
             }
             is Event.Out -> told += if (e.player == 0) "Sei fuori!" else "${NAMES[e.player]} è fuori!"
             is Event.Swapped -> told += "${NAMES[e.a]} scambia la mano con ${NAMES[e.b]}"
             is Event.Rotated -> told += "Le mani girano!"
             is Event.Forgot -> told += if (e.player == 0) "Non hai detto ONE!" else "${NAMES[e.player]} si è scordato ONE!"
-            is Event.Skipped -> told += if (e.player == 0) "Salti il turno" else "${NAMES[e.player]} salta"
+            is Event.Skipped -> {
+                told += if (e.player == 0) "Salti il turno" else "${NAMES[e.player]} salta"
+                setPop(if (e.player == 0) "SALTI!" else "${NAMES[e.player].uppercase()} SALTA!", "", GOLD, t + delay + FLY.toLong() / 2, false)
+            }
             is Event.Won -> {}
+        }
+        for (e in g.events) if (e is Event.Played && g.rules.callOne && !g.out[e.player] && g.hands[e.player].size == 1 &&
+            g.events.none { it is Event.Forgot && it.player == e.player }) {
+            setPop("THE ONE!", if (e.player == 0) "Tu" else NAMES[e.player], GOLD, t + FLY.toLong(), true)
         }
         if (g.drawn != null && who == 0) told += "Gioca la carta pescata" + if (g.rules.drawUntil) "" else " o passa"
         message = when {
@@ -276,9 +289,15 @@ class GameView(context: Context) : View(context) {
             Kind.NUMBER -> if (g.rules.sevenZero && card.number == 7) "SCAMBIO!" else if (g.rules.sevenZero && card.number == 0) "MANI IN GIRO!" else ""
         }
         if (text.isEmpty()) return
+        setPop(text, "", if (card.isWild) GOLD else CLASSIC[card.color], at, false)
+    }
+
+    private fun setPop(text: String, sub: String, color: Int, at: Long, big: Boolean) {
         popText = text
+        popSub = sub
+        popColor = color
         popAt = at
-        popColor = if (card.isWild) GOLD else CLASSIC[card.color]
+        popBig = big
     }
 
     private fun choose(card: Card) {
@@ -764,7 +783,9 @@ class GameView(context: Context) : View(context) {
         // Messaggio.
         val my = cy + 122f
         CardArt.box(c, RectF(92f, my - 16f, W - 20f, my + 16f), 16f, 0xB3081A55.toInt(), 1.5f, EDGE)
-        CardArt.text(c, message, (92f + W - 20f) / 2, my, if (message.length > 26) 11.5f else 14f, WHITE)
+        val hint = mine && g.rules.callOne && !said && (g.hands[0].size == 2 || g.hands[0].any { card -> card.kind == Kind.DISCARD_ALL && g.hands[0].count { it.color == card.color } == g.hands[0].size - 1 })
+        val shownMsg = if (hint) "Premi THE ONE! e poi gioca" else message
+        CardArt.text(c, shownMsg, (92f + W - 20f) / 2, my, if (shownMsg.length > 26) 11.5f else 14f, if (hint) GOLD else WHITE)
 
         // Bottoni sotto la mano.
         val hand = g.hands[0]
@@ -782,6 +803,7 @@ class GameView(context: Context) : View(context) {
         }
         slot(RectF(12f, by, 122f, by + 38f), if (g.pending > 0) "Prendi +${g.pending}" else "Pesca", BLUE, canTake, Color.WHITE) { act(g) { g.take() } }
         slot(RectF(130f, by, 230f, by + 38f), "Passa", STEEL, canPass, Color.WHITE) { act(g) { g.pass() } }
+        if (canOne && !said) CardArt.glow(c, 293f, by + 19f, 62f + pulse * 10f, 0xAAFFD23C.toInt())
         slot(RectF(238f, by, 348f, by + 38f), if (said) "THE ONE! ✓" else "THE ONE!", if (said) GREEN else YELLOW, canOne, if (said) Color.WHITE else DARK_TEXT) { said = !said }
 
         // La mia mano a ventaglio; si scorre col dito quando è lunga.
@@ -822,7 +844,7 @@ class GameView(context: Context) : View(context) {
         // Carte in volo.
         var flying = false
         for (f in flights) {
-            val k = ((t - f.start) / 320f).coerceIn(0f, 1f)
+            val k = ((t - f.start) / FLY).coerceIn(0f, 1f)
             if (k >= 1f) continue
             flying = true
             if (t < f.start) continue
@@ -842,18 +864,20 @@ class GameView(context: Context) : View(context) {
             postInvalidateOnAnimation()
         }
 
-        // Effetto delle carte speciali.
+        // Scritte grandi: carte speciali, salti, THE ONE!.
         val age = (t - popAt).toFloat()
-        if (age in 0f..1200f && !done) {
-            val k = age / 1200f
-            val grow = if (age < 200f) .5f + age / 400f else 1f + (age - 200f) / 4000f
-            val alphaV = if (k < .7f) 255 else ((1 - k) / .3f * 255).toInt()
+        if (age in 0f..POP && !done) {
+            val k = age / POP
+            val grow = if (age < 250f) .5f + age / 500f else 1f + (age - 250f) / 8000f
+            val alphaV = if (k < .75f) 255 else ((1 - k) / .25f * 255).toInt()
             c.saveLayerAlpha(0f, 0f, W, h, alphaV)
-            val py = cy - 40f - k * 30f
+            val py = cy - 30f - k * 20f
             c.save()
             c.scale(grow, grow, W / 2, py)
-            val size = if (popText.length > 9) 30f else 40f
-            CardArt.text(c, popText, W / 2, py, size, Color.WHITE, 0xFF081A55.toInt(), .28f, shader = CardArt.gold(py, size), glow = alpha(popColor, 200))
+            val size = if (popBig) 56f else if (popText.length > 9) 30f else 42f
+            if (popBig) CardArt.box(c, RectF(18f, py - 50f, W - 18f, py + (if (popSub.isNotEmpty()) 66f else 50f)), 26f, 0xB3081A55.toInt(), 3f, GOLD)
+            CardArt.text(c, popText, W / 2, py, size, Color.WHITE, 0xFF081A55.toInt(), .28f, shader = CardArt.gold(py, size), glow = alpha(popColor, 220))
+            if (popSub.isNotEmpty()) CardArt.text(c, popSub, W / 2, py + 44f, 20f, Color.WHITE, 0xFF081A55.toInt(), .2f)
             c.restore()
             c.restore()
             postInvalidateOnAnimation()

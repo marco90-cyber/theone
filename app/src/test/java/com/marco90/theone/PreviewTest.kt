@@ -66,21 +66,24 @@ class PreviewTest {
         val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         val main = shadowOf(Looper.getMainLooper())
         main.idleFor(Duration.ofMillis(100))
-        val v = (activity.findViewById<ViewGroup>(android.R.id.content)).getChildAt(0)
+        val v = (activity.findViewById<ViewGroup>(android.R.id.content)).getChildAt(0) as GameView
         val h = v.height / (v.width / 360f)
-        (v as GameView).ambient = false
+        v.ambient = false
         val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(b)
         val rnd = kotlin.random.Random(7)
-        repeat(2000) {
+        repeat(3000) { n ->
+            // Ogni tanto una partita nuova, con avversari, difficoltà e modalità diversi.
+            if (n % 300 == 150) { v.debugSetup(rnd.nextInt(1, 6), rnd.nextInt(0, 3)); v.startGame(rnd.nextInt(0, 3)) }
             // I bottoni nascono quando si disegna.
             v.draw(canvas)
             val (x, y) = when (rnd.nextInt(10)) {
-                0, 1, 2, 3 -> rnd.nextInt(10, 350).toFloat() to h - rnd.nextInt(40, 140)
-                4 -> 128f to h * .42f
-                5, 6 -> rnd.nextInt(50, 320).toFloat() to h * .3f + rnd.nextInt(60, 260)
+                0, 1, 2, 3 -> rnd.nextInt(10, 350).toFloat() to h - rnd.nextInt(60, 190)
+                4 -> 108f to h * .5f
+                5 -> rnd.nextInt(12, 348).toFloat() to h - 29f
+                6 -> rnd.nextInt(50, 320).toFloat() to h * .3f + rnd.nextInt(60, 260)
                 7 -> rnd.nextInt(20, 340).toFloat() to h - 190f
-                else -> rnd.nextInt(0, 360).toFloat() to rnd.nextInt(60, h.toInt()).toFloat()
+                else -> rnd.nextInt(0, 360).toFloat() to rnd.nextInt(30, h.toInt()).toFloat()
             }
             tap(v, x, y)
             main.idleFor(Duration.ofMillis(rnd.nextLong(100, 1500)))
@@ -95,17 +98,24 @@ class PreviewTest {
         val v = (activity.findViewById<ViewGroup>(android.R.id.content)).getChildAt(0) as GameView
         val h = v.height / (v.width / 360f)
         shot(v, "menu")
+        v.show("config"); main.idleFor(Duration.ofMillis(50)); shot(v, "config")
         v.show("custom"); main.idleFor(Duration.ofMillis(50)); shot(v, "sumisura")
         v.show("settings"); main.idleFor(Duration.ofMillis(50)); shot(v, "impostazioni")
+        v.show("stats"); main.idleFor(Duration.ofMillis(50)); shot(v, "statistiche")
         v.show("menu")
+        v.debugSetup(5, 1)
         v.startGame(1)
-        main.idleFor(Duration.ofMillis(100))
+        main.idleFor(Duration.ofMillis(700))
+        shot(v, "distribuzione")
+        main.idleFor(Duration.ofMillis(5000))
         shot(v, "partita")
-        tap(v, 254f, h * .5f)
-        repeat(8) {
-            main.idleFor(Duration.ofMillis(1200))
-        }
+        tap(v, 108f, h * .5f)
+        repeat(8) { main.idleFor(Duration.ofMillis(1200)) }
         shot(v, "partita-dopo")
+        v.debugSetup(2, 1)
+        v.startGame(0)
+        main.idleFor(Duration.ofMillis(4000))
+        shot(v, "partita-2")
         v.autoplayAll()
         main.idleFor(Duration.ofMillis(1500))
         shot(v, "fine")

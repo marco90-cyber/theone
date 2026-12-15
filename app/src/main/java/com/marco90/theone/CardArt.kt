@@ -155,26 +155,37 @@ object CardArt {
         box(c, s, radius, 0x44000000)
     }
 
-    /** Dorso scuro con il logo TheOne. */
+    /** Dorso colorato: fondo del colore scelto, strisce, ovale scuro con logo TheOne e 4 pallini. */
     fun back(c: Canvas, r: RectF, shadow: Boolean = true) {
         val w = r.width()
+        val h = r.height()
         val rad = w * .15f
         if (shadow) softShadow(c, r, rad)
         box(c, r, rad, Color.WHITE, w * .03f)
         val inner = RectF(r).apply { inset(w * .06f, w * .06f) }
-        gbox(c, inner, w * .1f, 0xFF2B2B33.toInt(), 0xFF050507.toInt())
-        val accent = BACKS[backStyle][0]
-        val rim = RectF(inner).apply { inset(w * .05f, w * .05f) }
-        stroke(c, alpha(accent, 190), w * .025f)
-        c.drawRoundRect(rim, w * .07f, w * .07f, line)
+        val top = BACKS[backStyle][0]
+        val bot = BACKS[backStyle][1]
+        gbox(c, inner, w * .1f, lighter(top, .1f), bot)
+        c.save()
+        c.clipPath(Path().apply { addRoundRect(inner, w * .1f, w * .1f, Path.Direction.CW) })
+        // Strisce diagonali tenui.
+        stroke(c, 0x22FFFFFF, w * .09f)
+        var k = -h
+        while (k < w + h) { c.drawLine(inner.left + k, inner.bottom, inner.left + k + h, inner.top, line); k += w * .24f }
+        // Lucido in alto.
+        fill.color = 0x26FFFFFF
+        c.drawPath(Path().apply { moveTo(inner.left, inner.top); lineTo(inner.right, inner.top); lineTo(inner.left, inner.top + h * .4f); close() }, fill)
+        c.restore()
         val cx = r.centerX()
         val cy = r.centerY()
-        val badge = RectF(cx - w * .36f, cy - w * .26f, cx + w * .36f, cy + w * .26f)
-        gbox(c, badge, w * .12f, accent, BACKS[backStyle][1], w * .02f, Color.WHITE)
+        val oval = RectF(cx - w * .34f, cy - h * .3f, cx + w * .34f, cy + h * .3f)
+        gbox(c, oval, oval.width() / 2f, 0xFF23233A.toInt(), 0xFF05050C.toInt(), w * .03f, Color.WHITE)
+        glow(c, cx, cy, w * .32f, alpha(0xFFFFC83C.toInt(), 70))
         if (w >= 44f) {
-            text(c, "THE", cx, cy - w * .13f, w * .12f, 0xFFFFE27A.toInt(), INK, .2f)
-            text(c, "ONE", cx, cy + w * .06f, w * .21f, 0xFFFFE27A.toInt(), INK, .2f, shader = gold(cy + w * .06f, w * .21f))
-        } else text(c, "1", cx, cy, w * .3f, 0xFFFFE27A.toInt(), INK, .2f)
+            text(c, "THE", cx, cy - w * .17f, w * .11f, 0xFFFFE27A.toInt(), INK, .2f)
+            text(c, "ONE", cx, cy + w * .04f, w * .2f, 0xFFFFE27A.toInt(), INK, .2f, shader = gold(cy + w * .04f, w * .2f))
+            for (i in 0..3) dot(c, cx + (i - 1.5f) * w * .12f, cy + w * .27f, w * .04f, CLASSIC[i], w * .012f, Color.WHITE)
+        } else text(c, "1", cx, cy, w * .34f, 0xFFFFE27A.toInt(), INK, .2f)
     }
 
     private val WHITE_INK = Color.WHITE
@@ -282,11 +293,11 @@ object CardArt {
 
     /** Volto cartoon: [mood] 0 tranquillo, 1 contento, 2 nei guai, 3 fuori. */
     fun avatar(c: Canvas, who: Int, x: Float, y: Float, r: Float, mood: Int) {
-        val k = (who - 1).coerceAtLeast(0) % 5
-        val bgs = intArrayOf(0xFF2FB5A0.toInt(), 0xFF9B5BD6.toInt(), 0xFFE8913A.toInt(), 0xFF3F8EE8.toInt(), 0xFF59B84A.toInt())
-        val skins = intArrayOf(0xFFF3C7A0.toInt(), 0xFF8D5A3C.toInt(), 0xFFE0A87C.toInt(), 0xFFFAD8BC.toInt(), 0xFFB87A52.toInt())
-        val hairs = intArrayOf(0xFF3A2A20.toInt(), 0xFF141414.toInt(), 0xFFB5601D.toInt(), 0xFFE5BF63.toInt(), 0xFF6D3A9C.toInt())
-        val shirts = intArrayOf(0xFF2E5BA8.toInt(), 0xFFF2B33D.toInt(), 0xFFD94F5C.toInt(), 0xFF3C8F68.toInt(), 0xFF5A5FCC.toInt())
+        val k = if (who == 0) 5 else (who - 1) % 5
+        val bgs = intArrayOf(0xFF2FB5A0.toInt(), 0xFF9B5BD6.toInt(), 0xFFE8913A.toInt(), 0xFF3F8EE8.toInt(), 0xFF59B84A.toInt(), 0xFFFF7A59.toInt())
+        val skins = intArrayOf(0xFFF3C7A0.toInt(), 0xFF8D5A3C.toInt(), 0xFFE0A87C.toInt(), 0xFFFAD8BC.toInt(), 0xFFB87A52.toInt(), 0xFFEFBE98.toInt())
+        val hairs = intArrayOf(0xFF3A2A20.toInt(), 0xFF141414.toInt(), 0xFFB5601D.toInt(), 0xFFE5BF63.toInt(), 0xFF6D3A9C.toInt(), 0xFF2B2B33.toInt())
+        val shirts = intArrayOf(0xFF2E5BA8.toInt(), 0xFFF2B33D.toInt(), 0xFFD94F5C.toInt(), 0xFF3C8F68.toInt(), 0xFF5A5FCC.toInt(), 0xFF1D8FE0.toInt())
         val gray = mood == 3
         fun tone(col: Int) = if (gray) mix(col, Color.GRAY, .8f) else col
         c.save()
@@ -383,6 +394,10 @@ object CardArt {
             }
             "check" -> { c.drawLine(x - s * .7f, y, x - s * .15f, y + s * .55f, line); c.drawLine(x - s * .15f, y + s * .55f, x + s * .75f, y - s * .5f, line) }
             "plus" -> { c.drawLine(x - s * .6f, y, x + s * .6f, y, line); c.drawLine(x, y - s * .6f, x, y + s * .6f, line) }
+            "pause" -> { c.drawLine(x - s * .38f, y - s * .7f, x - s * .38f, y + s * .7f, line); c.drawLine(x + s * .38f, y - s * .7f, x + s * .38f, y + s * .7f, line) }
+            "play" -> c.drawPath(Path().apply { moveTo(x - s * .5f, y - s * .8f); lineTo(x + s * .8f, y); lineTo(x - s * .5f, y + s * .8f); close() }, fill)
+            "star" -> { val st = Path(); star(st, x, y, s, s * .45f, 5); c.drawPath(st, fill) }
+            "cross" -> { c.drawLine(x - s * .6f, y - s * .6f, x + s * .6f, y + s * .6f, line); c.drawLine(x - s * .6f, y + s * .6f, x + s * .6f, y - s * .6f, line) }
             "minus" -> c.drawLine(x - s * .6f, y, x + s * .6f, y, line)
         }
     }

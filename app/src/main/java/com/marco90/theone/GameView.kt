@@ -490,23 +490,33 @@ class GameView(context: Context) : View(context) {
             val (x, y) = seat(p)
             val count = g.hands[p].size
             val active = g.turn == p && !done
-            if (active) CardArt.glow(c, x, y, 46f + pulse * 6f, 0xAAFFC93C.toInt())
+            if (active) CardArt.glow(c, x, y, 48f + pulse * 6f, 0xAAFFC93C.toInt())
             val mood = when { g.out[p] -> 3; count <= 2 -> 1; count >= 15 -> 2; else -> 0 }
-            CardArt.dot(c, x, y, 28f, if (active) GOLD else 0xFF2F4A72.toInt())
-            CardArt.avatar(c, p, x, y, 25f, mood)
-            CardArt.text(c, NAMES[p], x, y + 40f, 13f, WHITE)
+            CardArt.dot(c, x, y, 29f, if (active) GOLD else 0xFF4A6A9C.toInt())
+            CardArt.avatar(c, p, x, y, 26f, mood)
+            if (!g.out[p] && count == 1) {
+                val bx = x + 22f
+                val by2 = y - 22f
+                c.drawPath(Path().apply { moveTo(bx, by2 - 11f); lineTo(bx + 11f, by2 + 9f); lineTo(bx - 11f, by2 + 9f); close() }, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GOLD })
+                CardArt.text(c, "!", bx, by2 + 3f, 12f, INK)
+            }
+            CardArt.text(c, NAMES[p], x, y + 41f, 13f, WHITE)
             if (g.out[p]) {
-                CardArt.text(c, "FUORI", x, y + 68f, 14f, 0xFFFF6F7D.toInt())
+                CardArt.text(c, "FUORI", x, y + 66f, 14f, 0xFFFF6F7D.toInt())
             } else {
+                val side = if (x < 60f) 1 else if (x > W - 60f) -1 else 0
                 val m = min(count, 5)
+                c.save()
+                if (side != 0) c.rotate(side * 90f, x, y + 78f)
                 for (i in 0 until m) {
                     c.save()
-                    c.rotate((i - (m - 1) / 2f) * 9f, x, y + 94f)
-                    CardArt.back(c, RectF(x - 12f, y + 56f, x + 12f, y + 92f), false)
+                    c.rotate((i - (m - 1) / 2f) * 9f, x, y + 96f)
+                    CardArt.back(c, RectF(x - 12f, y + 58f, x + 12f, y + 94f), false)
                     c.restore()
                 }
-                CardArt.box(c, RectF(x - 20f, y + 98f, x + 20f, y + 115f), 8.5f, 0xAA0A1424.toInt(), 1f, EDGE)
-                CardArt.text(c, "$count", x, y + 106.5f, 12f, if (count == 1) GOLD else WHITE)
+                c.restore()
+                CardArt.icon(c, "cards", x - 12f, y + 108f, 7f, if (count == 1) GOLD else 0xFF9DB8E0.toInt())
+                CardArt.text(c, "$count", x + 6f, y + 108f, 15f, if (count == 1) GOLD else WHITE, align = Paint.Align.LEFT)
             }
         }
 
@@ -514,23 +524,38 @@ class GameView(context: Context) : View(context) {
         val cy = centerY
         val top = shownTop ?: g.top
         val halo = if (g.roulette) 0xFFFFFFFF.toInt() else CLASSIC[g.color]
-        CardArt.glow(c, discardX, cy, 110f, alpha(halo, 0xA0))
+        CardArt.glow(c, discardX, cy, 115f, alpha(halo, 0xB0))
         val since = (t - landedAt).toFloat()
         if (since in 0f..500f) {
             val k = since / 500f
             CardArt.stroke(c, alpha(Color.WHITE, ((1 - k) * 180).toInt()), 4f)
             c.drawCircle(discardX, cy, 62f + k * 60f, CardArt.pen)
         }
+        // Le carte già giocate restano sotto, un po' storte.
+        val shownIdx = if (g.discard.lastOrNull() === top) g.discard.size - 1 else g.discard.size - 2
+        for ((n, ang) in listOf(2 to 13f, 1 to -9f)) {
+            val card = g.discard.getOrNull(shownIdx - n) ?: continue
+            c.save()
+            c.rotate(ang, discardX, cy)
+            val r = RectF(discardX - 44f, cy - 66f, discardX + 44f, cy + 66f)
+            CardArt.face(c, card, r, false)
+            CardArt.box(c, r, 13f, 0x55081224)
+            c.restore()
+        }
         val deck = RectF(deckX - 36f, cy - 54f, deckX + 36f, cy + 54f)
         val canTake = mine && g.canTake
-        for (i in 2 downTo 1) CardArt.back(c, RectF(deck).apply { offset(i * 3f, -i * 3f) })
+        CardArt.gbox(c, RectF(deckX - 40f, cy + 42f, deckX + 40f, cy + 64f), 8f, 0xFFD9DEE8.toInt(), 0xFF8E97A8.toInt(), 1.5f, INK)
+        for (i in 2 downTo 1) CardArt.back(c, RectF(deck).apply { offset(0f, -i * 3f) })
         if (canTake) {
             CardArt.glow(c, deckX, cy, 70f + pulse * 8f, 0x66FFC93C)
             buttons += Button(deck) { act(g) { g.take() } }
         }
         CardArt.back(c, RectF(deck).apply { if (canTake) inset(-pulse * 2f, -pulse * 3f) })
-        if (canTake) CardArt.text(c, if (g.pending > 0) "Prendi +${g.pending}" else "Pesca", deckX, cy + 76f, 14f, GOLD)
-        else CardArt.text(c, "${g.pileSize}", deckX, cy + 76f, 13f, GREY)
+        if (canTake) CardArt.text(c, if (g.pending > 0) "Prendi +${g.pending}" else "Pesca", deckX, cy + 84f, 14f, GOLD)
+        else {
+            CardArt.icon(c, "cards", deckX - 14f, cy + 84f, 7f, 0xFF9DB8E0.toInt())
+            CardArt.text(c, "${g.pileSize}", deckX + 4f, cy + 84f, 15f, WHITE, align = Paint.Align.LEFT)
+        }
         CardArt.face(c, top, RectF(discardX - 44f, cy - 66f, discardX + 44f, cy + 66f))
         val chip = RectF(discardX - 44f, cy + 78f, discardX + 44f, cy + 100f)
         CardArt.box(c, chip, 11f, 0xAA0A1424.toInt(), 1.5f, CLASSIC[g.color])
@@ -569,7 +594,7 @@ class GameView(context: Context) : View(context) {
         CardArt.text(c, message, W / 2, my, if (message.length > 34) 12f else 14.5f, WHITE)
 
         // Bottoni sopra la mano.
-        val by = h - 214f
+        val by = h - 224f
         val hand = g.hands[0]
         val nearOne = hand.size == 2 || hand.any { card -> card.kind == Kind.DISCARD_ALL && hand.count { it.color == card.color } == hand.size - 1 }
         if (mine && g.rules.callOne && nearOne) {
@@ -580,8 +605,8 @@ class GameView(context: Context) : View(context) {
         }
 
         // La mia mano a ventaglio; si scorre col dito quando è lunga.
-        val cw = 80f
-        val ch = 120f
+        val cw = 84f
+        val ch = 126f
         val step = if (hand.size > 1) max(30f, min(62f, (W - 24f - cw) / (hand.size - 1))) else 0f
         val span = cw + step * max(0, hand.size - 1)
         maxScroll = max(0f, span - (W - 24f))
@@ -593,7 +618,7 @@ class GameView(context: Context) : View(context) {
             val cx = left + i * step + cw / 2
             val dx = ((cx - W / 2) / (W / 2)).coerceIn(-1.3f, 1.3f)
             val bob = if (ok && ambient) sin(t / 300.0 + i).toFloat() * 2.5f else 0f
-            val cyc = h - ch / 2 - 26f - (if (ok) 20f else 0f) + dx * dx * 16f + bob
+            val cyc = h - ch / 2 - 18f - (if (ok) 20f else 0f) + dx * dx * 16f + bob
             c.save()
             c.rotate(dx * 7f, cx, cyc)
             val r = RectF(cx - cw / 2, cyc - ch / 2, cx + cw / 2, cyc + ch / 2)

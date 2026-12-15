@@ -162,7 +162,7 @@ object CardArt {
         if (shadow) softShadow(c, r, rad)
         box(c, r, rad, Color.WHITE, w * .03f)
         val inner = RectF(r).apply { inset(w * .06f, w * .06f) }
-        gbox(c, inner, w * .1f, 0xFF2A2352.toInt(), 0xFF0D0A1F.toInt())
+        gbox(c, inner, w * .1f, 0xFF2B2B33.toInt(), 0xFF050507.toInt())
         val accent = BACKS[backStyle][0]
         val rim = RectF(inner).apply { inset(w * .05f, w * .05f) }
         stroke(c, alpha(accent, 190), w * .025f)
@@ -238,6 +238,10 @@ object CardArt {
         val cy = r.centerY()
         // Alone morbido dietro al simbolo.
         glow(c, cx, cy, w * .5f, alpha(lighter(main, .45f), if (card.isWild) 70 else 120))
+        stroke(c, 0xCCFFFFFF.toInt(), w * .03f)
+        c.drawOval(RectF(inner.left + w * .09f, inner.top + h * .1f, inner.right - w * .09f, inner.bottom - h * .1f), line)
+        stroke(c, alpha(Color.BLACK, 40), w * .02f)
+        c.drawOval(RectF(inner.left + w * .13f, inner.top + h * .13f, inner.right - w * .13f, inner.bottom - h * .13f), line)
         symbol(c, card, cx, cy, w)
         index(c, card, r.left + w * .2f, r.top + w * .21f, w)
         c.save()
@@ -275,35 +279,66 @@ object CardArt {
         c.drawCircle(x, y, r + r * .1f, line)
     }
 
-    /** Faccina: [mood] 0 tranquillo, 1 contento, 2 nei guai, 3 fuori. */
+    /** Volto cartoon: [mood] 0 tranquillo, 1 contento, 2 nei guai, 3 fuori. */
     fun avatar(c: Canvas, who: Int, x: Float, y: Float, r: Float, mood: Int) {
-        val skins = intArrayOf(0xFF8FE3CF.toInt(), 0xFFFFA8C5.toInt(), 0xFFFFD166.toInt(), 0xFF9DB4FF.toInt(), 0xFFC6F27A.toInt())
-        val skin = if (mood == 3) Color.GRAY else skins[(who - 1).coerceAtLeast(0) % 5]
+        val k = (who - 1).coerceAtLeast(0) % 5
+        val bgs = intArrayOf(0xFF2FB5A0.toInt(), 0xFF9B5BD6.toInt(), 0xFFE8913A.toInt(), 0xFF3F8EE8.toInt(), 0xFF59B84A.toInt())
+        val skins = intArrayOf(0xFFF3C7A0.toInt(), 0xFF8D5A3C.toInt(), 0xFFE0A87C.toInt(), 0xFFFAD8BC.toInt(), 0xFFB87A52.toInt())
+        val hairs = intArrayOf(0xFF3A2A20.toInt(), 0xFF141414.toInt(), 0xFFB5601D.toInt(), 0xFFE5BF63.toInt(), 0xFF6D3A9C.toInt())
+        val shirts = intArrayOf(0xFF2E5BA8.toInt(), 0xFFF2B33D.toInt(), 0xFFD94F5C.toInt(), 0xFF3C8F68.toInt(), 0xFF5A5FCC.toInt())
+        val gray = mood == 3
+        fun tone(col: Int) = if (gray) mix(col, Color.GRAY, .8f) else col
+        c.save()
+        c.clipPath(Path().apply { addCircle(x, y, r, Path.Direction.CW) })
         fill.color = Color.WHITE
-        fill.shader = RadialGradient(x - r * .3f, y - r * .4f, r * 1.4f, lighter(skin, .45f), skin, Shader.TileMode.CLAMP)
+        fill.shader = LinearGradient(x, y - r, x, y + r, lighter(tone(bgs[k]), .25f), darker(tone(bgs[k]), .1f), Shader.TileMode.CLAMP)
         c.drawCircle(x, y, r, fill)
         fill.shader = null
-        stroke(c, INK, 2.5f)
-        c.drawCircle(x, y, r, line)
-        stroke(c, INK, r * .1f)
+        // Spalle.
+        fill.color = tone(shirts[k])
+        c.drawOval(RectF(x - r * .85f, y + r * .5f, x + r * .85f, y + r * 1.5f), fill)
+        // Capelli dietro.
+        fill.color = tone(hairs[k])
+        if (k == 1 || k == 3) c.drawRoundRect(RectF(x - r * .62f, y - r * .6f, x + r * .62f, y + r * .75f), r * .3f, r * .3f, fill)
+        // Collo e testa.
+        fill.color = tone(skins[k])
+        c.drawRect(x - r * .18f, y + r * .2f, x + r * .18f, y + r * .6f, fill)
+        c.drawOval(RectF(x - r * .5f, y - r * .6f, x + r * .5f, y + r * .5f), fill)
+        // Capelli davanti.
+        fill.color = tone(hairs[k])
+        when (k) {
+            0 -> c.drawArc(RectF(x - r * .56f, y - r * .72f, x + r * .56f, y + r * .1f), 180f, 180f, true, fill)
+            1, 3 -> c.drawArc(RectF(x - r * .55f, y - r * .7f, x + r * .55f, y + r * .05f), 190f, 160f, true, fill)
+            2 -> { c.drawArc(RectF(x - r * .54f, y - r * .7f, x + r * .54f, y), 180f, 180f, true, fill); c.drawCircle(x, y - r * .8f, r * .2f, fill) }
+            else -> for (i in -2..2) c.drawPath(Path().apply { moveTo(x + i * r * .2f - r * .12f, y - r * .5f); lineTo(x + i * r * .2f, y - r * .88f); lineTo(x + i * r * .2f + r * .12f, y - r * .5f); close() }, fill)
+        }
+        // Viso.
+        stroke(c, INK, r * .07f)
         for (d in intArrayOf(-1, 1)) {
-            val ex = x + d * r * .36f
-            val ey = y - r * .15f
-            if (mood == 3) {
-                c.drawLine(ex - r * .14f, ey - r * .14f, ex + r * .14f, ey + r * .14f, line)
-                c.drawLine(ex - r * .14f, ey + r * .14f, ex + r * .14f, ey - r * .14f, line)
+            val ex = x + d * r * .22f
+            val ey = y - r * .08f
+            if (gray) {
+                c.drawLine(ex - r * .08f, ey - r * .08f, ex + r * .08f, ey + r * .08f, line)
+                c.drawLine(ex - r * .08f, ey + r * .08f, ex + r * .08f, ey - r * .08f, line)
             } else {
-                dot(c, ex, ey, r * .2f, Color.WHITE, r * .07f)
-                dot(c, ex, ey + r * .03f, r * .09f, INK)
+                fill.color = Color.WHITE
+                c.drawOval(RectF(ex - r * .1f, ey - r * .11f, ex + r * .1f, ey + r * .11f), fill)
+                dot(c, ex, ey + r * .01f, r * .06f, INK)
+                // Sopracciglia.
+                val tilt = if (mood == 2) -d * r * .06f else 0f
+                c.drawLine(ex - r * .1f, ey - r * .2f - tilt, ex + r * .1f, ey - r * .2f + tilt, line)
+                fill.color = 0x44FF5A6E
+                c.drawCircle(x + d * r * .36f, y + r * .16f, r * .08f, fill)
             }
         }
-        stroke(c, INK, r * .11f)
-        val mouth = RectF(x - r * .4f, y, x + r * .4f, y + r * .55f)
+        val mouth = RectF(x - r * .17f, y + r * .1f, x + r * .17f, y + r * .34f)
         when (mood) {
-            1 -> c.drawArc(mouth, 20f, 140f, false, line)
-            2 -> { mouth.offset(0f, r * .32f); c.drawArc(mouth, 200f, 140f, false, line) }
-            else -> c.drawLine(x - r * .25f, y + r * .42f, x + r * .25f, y + r * .42f, line)
+            1 -> { fill.color = 0xFF7A1F1F.toInt(); c.drawArc(RectF(x - r * .2f, y + r * .08f, x + r * .2f, y + r * .36f), 0f, 180f, true, fill) }
+            2 -> { mouth.offset(0f, r * .12f); c.drawArc(mouth, 200f, 140f, false, line) }
+            3 -> c.drawLine(x - r * .12f, y + r * .24f, x + r * .12f, y + r * .24f, line)
+            else -> c.drawArc(mouth, 20f, 140f, false, line)
         }
+        c.restore()
     }
 
     // ---- icone ----

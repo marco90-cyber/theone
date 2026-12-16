@@ -85,7 +85,7 @@ class GameView(context: Context) : View(context) {
     private val spd get() = when (speed) { 0 -> 1.5f; 2 -> .6f; else -> 1f }
     private val FLY get() = 650f * spd
     private val STEP get() = (120 * spd).toLong()
-    private val POP get() = 2200f * spd
+    private val POP get() = 1700f * spd
     private var dealEnd = 0L
     private var dealStart = 0L
     private class Pop(val text: String, val sub: String, val color: Int, val at: Long, val big: Boolean)
@@ -277,13 +277,13 @@ class GameView(context: Context) : View(context) {
                 landedAt = t + FLY.toLong()
                 delay = FLY.toLong()
                 if (e.player == 0) turns++
-                popFor(g, e.card, t + FLY.toLong())
-                fx(if (e.card.kind == Kind.NUMBER) "play" else "special", FLY.toLong(), if (e.player == 0) android.view.HapticFeedbackConstants.KEYBOARD_TAP else 0)
-                if (e.card.isWild && e.card.kind != Kind.ROULETTE) {
-                    val who2 = if (e.player == 0) "Scegli" else NAMES[e.player] + " sceglie"
+                val wildColor = e.card.isWild && e.card.kind != Kind.ROULETTE
+                if (wildColor) {
+                    val who2 = if (e.player == 0) "scegli" else "${NAMES[e.player]} sceglie"
+                    popFor(g, e.card, t + FLY.toLong(), "$who2 ${SUIT_NAMES[g.color].lowercase()}", CLASSIC[g.color], "COLORE: ${SUIT_NAMES[g.color].uppercase()}")
                     fx("color", FLY.toLong() + 400)
-                    setPop("COLORE: ${SUIT_NAMES[g.color].uppercase()}", "$who2 ${SUIT_NAMES[g.color].lowercase()}", CLASSIC[g.color], t + FLY.toLong(), false)
-                }
+                } else popFor(g, e.card, t + FLY.toLong())
+                fx(if (e.card.kind == Kind.NUMBER) "play" else "special", FLY.toLong(), if (e.player == 0) android.view.HapticFeedbackConstants.KEYBOARD_TAP else 0)
             }
             is Event.Drew -> {
                 fx("draw", delay)
@@ -339,9 +339,9 @@ class GameView(context: Context) : View(context) {
         schedule()
     }
 
-    private fun popFor(g: Game, card: Card, at: Long) {
+    private fun popFor(g: Game, card: Card, at: Long, sub: String = "", color: Int = -1, fallback: String = "") {
         val text = when (card.kind) {
-            Kind.SKIP -> "SALTA!"
+            Kind.SKIP -> ""
             Kind.REVERSE -> "GIRA!"
             Kind.DRAW2 -> "+2"
             Kind.DRAW4, Kind.WILD4 -> "+4"
@@ -354,13 +354,14 @@ class GameView(context: Context) : View(context) {
             Kind.ROULETTE -> "ROULETTE!"
             Kind.NUMBER -> if (g.rules.sevenZero && card.number == 7) "SCAMBIO!" else if (g.rules.sevenZero && card.number == 0) "MANI IN GIRO!" else ""
         }
-        if (text.isEmpty()) return
-        setPop(text, "", if (card.isWild) GOLD else CLASSIC[card.color], at, false)
+        val shownText = text.ifEmpty { fallback }
+        if (shownText.isEmpty()) return
+        setPop(shownText, sub, if (color != -1) color else if (card.isWild) GOLD else CLASSIC[card.color], at, false)
     }
 
     /** Le scritte si mettono in fila, così si leggono una dopo l'altra. */
     private fun setPop(text: String, sub: String, color: Int, at: Long, big: Boolean) {
-        val start = max(at, (pops.maxOfOrNull { it.at } ?: 0L) + (1500 * spd).toLong())
+        val start = max(at, (pops.maxOfOrNull { it.at } ?: 0L) + (POP * .8f).toLong())
         pops += Pop(text, sub, color, start, big)
     }
 
@@ -895,34 +896,42 @@ class GameView(context: Context) : View(context) {
         slot(RectF(238f, by, 348f, by + 38f), if (said) "THE ONE! ✓" else "THE ONE!", if (said) GREEN else YELLOW, canOne, if (said) Color.WHITE else DARK_TEXT) { if (oneGrace) endGrace(true) else said = !said }
 
         // La mia mano a ventaglio; si scorre col dito quando è lunga.
-        val cw = 76f
-        val ch = 114f
         val nShown = shown(g, 0, t)
         val sorted = hand.sortedWith(compareBy({ if (it.isWild) 4 else it.color }, { it.kind.ordinal }, { it.number })).take(nShown)
-        val step = if (sorted.size > 1) max(28f, min(56f, (W - 24f - cw) / (sorted.size - 1))) else 0f
-        val span = cw + step * max(0, sorted.size - 1)
+        // Fino a 9 carte una fila; oltre, due file più piccole così si vedono tutte.
+        val rows = if (sorted.size > 9) 2 else 1
+        val cw = if (rows == 2) 60f else 76f
+        val ch = cw * 1.5f
+        val perRow = (sorted.size + rows - 1) / rows
+        val step = if (perRow > 1) max(22f, min(56f, (W - 24f - cw) / (perRow - 1))) else 0f
+        val span = cw + step * max(0, perRow - 1)
         maxScroll = max(0f, span - (W - 24f))
         scroll = scroll.coerceIn(0f, maxScroll)
         val left = if (maxScroll > 0) 12f - scroll else (W - span) / 2
-        sorted.forEachIndexed { i, card ->
-            val ok = mine && g.canPlay(card)
-            val cx = left + i * step + cw / 2
-            val dx = ((cx - W / 2) / (W / 2)).coerceIn(-1.3f, 1.3f)
-            val bob = if (ok && ambient) sin(t / 300.0 + i).toFloat() * 2.5f else 0f
-            val cyc = h - 66f - ch / 2 - (if (ok) 18f else 0f) + dx * dx * 8f + bob
-            c.save()
-            c.rotate(dx * 6f, cx, cyc)
-            val r = RectF(cx - cw / 2, cyc - ch / 2, cx + cw / 2, cyc + ch / 2)
-            if (ok) CardArt.box(c, RectF(r).apply { inset(-4f, -4f) }, 15f, alpha(GOLD, 120 + (pulse * 100).toInt()), 2.5f, GOLD)
-            CardArt.face(c, card, r)
-            if (mine && !ok) CardArt.box(c, r, cw * .15f, 0x88101830.toInt())
-            c.restore()
-            buttons += Button(RectF(cx - cw / 2, cyc - ch / 2, cx + cw / 2, cyc + ch / 2)) { choose(card) }
+        for (row in 0 until rows) {
+            val first = row * perRow
+            for (i in first until min(sorted.size, first + perRow)) {
+                val card = sorted[i]
+                val ok = mine && g.canPlay(card)
+                val cx = left + (i - first) * step + cw / 2
+                val dx = ((cx - W / 2) / (W / 2)).coerceIn(-1.3f, 1.3f)
+                val bob = if (ok && ambient) sin(t / 300.0 + i).toFloat() * 2.5f else 0f
+                val rowUp = (rows - 1 - row) * ch * .5f
+                val cyc = h - 66f - ch / 2 - rowUp - (if (ok) 16f else 0f) + dx * dx * 8f + bob
+                c.save()
+                c.rotate(dx * 6f, cx, cyc)
+                val r = RectF(cx - cw / 2, cyc - ch / 2, cx + cw / 2, cyc + ch / 2)
+                if (ok) CardArt.box(c, RectF(r).apply { inset(-4f, -4f) }, 15f, alpha(GOLD, 120 + (pulse * 100).toInt()), 2.5f, GOLD)
+                CardArt.face(c, card, r)
+                if (mine && !ok) CardArt.box(c, r, cw * .15f, 0x88101830.toInt())
+                c.restore()
+                buttons += Button(RectF(cx - cw / 2, cyc - ch / 2, cx + cw / 2, cyc + ch / 2)) { choose(card) }
+            }
         }
 
         // Il mio avatar, con il numero di carte.
         val ax0 = 40f
-        val ay0 = h - 226f
+        val ay0 = h - 238f
         if (mine) CardArt.glow(c, ax0, ay0, 46f + pulse * 5f, 0xAAFFD23C.toInt())
         CardArt.dot(c, ax0, ay0, 25f, if (mine) GOLD else EDGE, 2f, Color.WHITE)
         CardArt.avatar(c, 0, ax0, ay0, 22f, if (g.out[0]) 3 else if (hand.size <= 2) 1 else 0)
@@ -966,6 +975,10 @@ class GameView(context: Context) : View(context) {
             c.scale(grow, grow, W / 2, py)
             val size = if (pop.big) 56f else if (pop.text.length > 9) 30f else 42f
             if (pop.big) CardArt.box(c, RectF(18f, py - 50f, W - 18f, py + (if (pop.sub.isNotEmpty()) 66f else 50f)), 26f, 0xB3081A55.toInt(), 3f, GOLD)
+            else {
+                val half = min(W / 2 - 12f, size * .36f * pop.text.length + 26f)
+                CardArt.box(c, RectF(W / 2 - half, py - size * .75f, W / 2 + half, py + (if (pop.sub.isNotEmpty()) 58f else size * .75f)), 22f, 0xC0081A55.toInt(), 2f, alpha(pop.color, 200))
+            }
             CardArt.text(c, pop.text, W / 2, py, size, Color.WHITE, 0xFF081A55.toInt(), .28f, shader = CardArt.gold(py, size), glow = alpha(pop.color, 220))
             if (pop.sub.isNotEmpty()) CardArt.text(c, pop.sub, W / 2, py + 44f, 19f, Color.WHITE, 0xFF081A55.toInt(), .2f)
             c.restore()

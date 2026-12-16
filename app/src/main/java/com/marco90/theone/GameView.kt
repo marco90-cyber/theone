@@ -23,7 +23,9 @@ private enum class Screen { MENU, CONFIG, CUSTOM, SETTINGS, STATS, GAME }
 private enum class Ask { NONE, COLOR, TARGET, QUIT }
 
 private const val W = 360f
-private val NAMES = arrayOf("Tu", "Pino", "Lulù", "Gigi", "Mimì", "Rocco")
+private var NAMES = arrayOf("Tu", "Pino", "Lulù", "Gigi", "Mimì", "Rocco")
+private val MALE_NAMES = listOf("Pino", "Rocco", "Luca", "Dario", "Enzo", "Nico", "Teo", "Gino", "Paolo", "Sandro")
+private val FEMALE_NAMES = listOf("Lulù", "Mimì", "Sofia", "Giada", "Carla", "Elena", "Nina", "Bea", "Ilaria", "Marta")
 private val MODES = arrayOf("Classica", "Senza pietà", "Su misura")
 private val LEVELS = arrayOf("Facile", "Normale", "Difficile")
 private val GOLD = 0xFFFFD23C.toInt()
@@ -76,6 +78,7 @@ class GameView(context: Context) : View(context) {
     private var sound = prefs.getBoolean("sound", true)
     private var vibe = prefs.getBoolean("vibe", true)
     private var oneGrace = false
+    private var looks = IntArray(6) { it }
     private var oneOk = false
     private var oneSaid = false
 
@@ -193,6 +196,17 @@ class GameView(context: Context) : View(context) {
     private fun start(m: Int) {
         mode = m
         val g = Game(opponents + 1, rules())
+        // Avversari a caso: il nome rispecchia sempre il sesso dell'avatar.
+        val faces = (1 until CardArt.looksCount).shuffled()
+        val male = MALE_NAMES.shuffled().toMutableList()
+        val female = FEMALE_NAMES.shuffled().toMutableList()
+        looks = IntArray(6)
+        val names = arrayOf("Tu", "", "", "", "", "")
+        for (p in 1..opponents) {
+            looks[p] = faces[p - 1]
+            names[p] = if (CardArt.isFemale(looks[p])) female.removeAt(0) else male.removeAt(0)
+        }
+        NAMES = names
         game = g
         bot = Bot(level)
         screen = Screen.GAME
@@ -762,7 +776,7 @@ class GameView(context: Context) : View(context) {
             if (active) CardArt.glow(c, x, y, 48f + pulse * 6f, 0xAAFFD23C.toInt())
             val mood = when { g.out[p] -> 3; count <= 2 -> 1; count >= 15 -> 2; else -> 0 }
             CardArt.dot(c, x, y, 29f, if (active) GOLD else EDGE, 2f, Color.WHITE)
-            CardArt.avatar(c, p, x, y, 26f, mood)
+            CardArt.avatar(c, looks[p], x, y, 26f, mood)
             if (!g.out[p] && count == 1) {
                 val bx = x + 22f
                 val by2 = y - 22f
@@ -1032,7 +1046,7 @@ class GameView(context: Context) : View(context) {
             val s = 1f + if (ambient) sin(t / 400.0).toFloat() * .02f else 0f
             CardArt.trophy(c, cx, cy + 6f, 135f * s)
         } else {
-            CardArt.avatar(c, if (g.winner > 0) g.winner else 3, cx, cy, 58f, if (out) 3 else 1)
+            CardArt.avatar(c, looks[if (g.winner > 0) g.winner else 1], cx, cy, 58f, if (out) 3 else 1)
         }
         val title = if (win) "VITTORIA!" else if (out) "SEI FUORI!" else "SCONFITTA"
         val ty = 290f

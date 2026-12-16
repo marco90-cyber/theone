@@ -155,7 +155,7 @@ object CardArt {
         box(c, s, radius, 0x44000000)
     }
 
-    /** Dorso colorato: fondo del colore scelto, strisce, ovale scuro con logo TheOne e 4 pallini. */
+    /** Dorso nero con ovale pieno del colore scelto e scritta The One dorata. */
     fun back(c: Canvas, r: RectF, shadow: Boolean = true) {
         val w = r.width()
         val h = r.height()
@@ -163,29 +163,23 @@ object CardArt {
         if (shadow) softShadow(c, r, rad)
         box(c, r, rad, Color.WHITE, w * .03f)
         val inner = RectF(r).apply { inset(w * .06f, w * .06f) }
-        val top = BACKS[backStyle][0]
-        val bot = BACKS[backStyle][1]
-        gbox(c, inner, w * .1f, lighter(top, .1f), bot)
+        gbox(c, inner, w * .1f, 0xFF25252B.toInt(), 0xFF030304.toInt())
         c.save()
         c.clipPath(Path().apply { addRoundRect(inner, w * .1f, w * .1f, Path.Direction.CW) })
-        // Strisce diagonali tenui.
-        stroke(c, 0x22FFFFFF, w * .09f)
-        var k = -h
-        while (k < w + h) { c.drawLine(inner.left + k, inner.bottom, inner.left + k + h, inner.top, line); k += w * .24f }
-        // Lucido in alto.
-        fill.color = 0x26FFFFFF
-        c.drawPath(Path().apply { moveTo(inner.left, inner.top); lineTo(inner.right, inner.top); lineTo(inner.left, inner.top + h * .4f); close() }, fill)
+        fill.color = 0x14FFFFFF
+        c.drawPath(Path().apply { moveTo(inner.left, inner.top); lineTo(inner.right, inner.top); lineTo(inner.left, inner.top + h * .38f); close() }, fill)
         c.restore()
         val cx = r.centerX()
         val cy = r.centerY()
-        val oval = RectF(cx - w * .34f, cy - h * .3f, cx + w * .34f, cy + h * .3f)
-        gbox(c, oval, oval.width() / 2f, 0xFF23233A.toInt(), 0xFF05050C.toInt(), w * .03f, Color.WHITE)
-        glow(c, cx, cy, w * .32f, alpha(0xFFFFC83C.toInt(), 70))
+        val oval = RectF(cx - w * .41f, cy - h * .38f, cx + w * .41f, cy + h * .38f)
+        gbox(c, oval, oval.width() / 2f, lighter(BACKS[backStyle][0], .1f), BACKS[backStyle][1])
+        stroke(c, 0x55FFFFFF, w * .02f)
+        c.drawOval(RectF(oval).apply { inset(w * .03f, w * .03f) }, line)
         if (w >= 44f) {
-            text(c, "THE", cx, cy - w * .17f, w * .11f, 0xFFFFE27A.toInt(), INK, .2f)
-            text(c, "ONE", cx, cy + w * .04f, w * .2f, 0xFFFFE27A.toInt(), INK, .2f, shader = gold(cy + w * .04f, w * .2f))
-            for (i in 0..3) dot(c, cx + (i - 1.5f) * w * .12f, cy + w * .27f, w * .04f, CLASSIC[i], w * .012f, Color.WHITE)
-        } else text(c, "1", cx, cy, w * .34f, 0xFFFFE27A.toInt(), INK, .2f)
+            val gold = 0xFFFFD23C.toInt()
+            text(c, "The", cx, cy - w * .14f, w * .2f, gold, 0xFF3A1200.toInt(), .24f, shader = gold(cy - w * .14f, w * .2f))
+            text(c, "One", cx, cy + w * .1f, w * .3f, gold, 0xFF3A1200.toInt(), .24f, shader = gold(cy + w * .1f, w * .3f))
+        } else text(c, "1", cx, cy, w * .36f, 0xFFFFE27A.toInt(), INK, .2f)
     }
 
     private val WHITE_INK = Color.WHITE
@@ -291,101 +285,178 @@ object CardArt {
         c.drawCircle(x, y, r + r * .1f, line)
     }
 
+    private class Look(
+        val female: Boolean, val skin: Int, val hair: Int, val style: Int, val acc: Int, val bg: Int, val shirt: Int, val iris: Int = 0xFF3B2A20.toInt(),
+    )
+
+    private fun k(v: Long) = v.toInt()
+    private val LOOKS = listOf(
+        Look(false, k(0xFFEFBE98), k(0xFF2B2B33), 0, 5, k(0xFFFF7A59), k(0xFF1D8FE0)), // 0 tu: occhiali da sole
+        Look(false, k(0xFFF3C7A0), k(0xFF3A2A20), 0, 8, k(0xFF2FB5A0), k(0xFF2E5BA8)), // 1 cuffie
+        Look(true, k(0xFF8D5A3C), k(0xFF141414), 2, 1, k(0xFF9B5BD6), k(0xFFF2B33D)), // 2 occhiali, capelli lunghi
+        Look(true, k(0xFFE0A87C), k(0xFFB5601D), 3, 2, k(0xFFE8913A), k(0xFFD94F5C), k(0xFF2F6B3A)), // 3 chignon, orecchini
+        Look(true, k(0xFFFAD8BC), k(0xFFE5BF63), 4, 0, k(0xFF3F8EE8), k(0xFF3C8F68), k(0xFF3A78C8)), // 4 caschetto biondo
+        Look(false, k(0xFFB87A52), k(0xFF6D3A9C), 1, 4, k(0xFF59B84A), k(0xFF5A5FCC)), // 5 ciuffi e bandana
+        Look(false, k(0xFFFAD8BC), k(0xFF8A4B1E), 0, 3, k(0xFF3FA7D6), k(0xFFE24B4B), k(0xFF2F6B3A)), // 6 cappellino
+        Look(true, k(0xFFF3C7A0), k(0xFF6B3E1E), 7, 6, k(0xFFE05C8A), k(0xFF5A5FCC)), // 7 mossi con fiocco
+        Look(false, k(0xFF8D5A3C), k(0xFF141414), 8, 0, k(0xFF8A6BD6), k(0xFF3C8F68)), // 8 barba
+        Look(false, k(0xFFF6D3B5), k(0xFFC4541A), 0, 7, k(0xFFF2B33D), k(0xFF2E5BA8), k(0xFF2F6B3A)), // 9 rosso con lentiggini
+    )
+
+    fun isFemale(look: Int) = LOOKS[look.coerceIn(0, LOOKS.size - 1)].female
+    val looksCount get() = LOOKS.size
+
     /** Volto cartoon: [mood] 0 tranquillo, 1 contento, 2 nei guai, 3 fuori. */
-    fun avatar(c: Canvas, who: Int, x: Float, y: Float, r: Float, mood: Int) {
-        val k = if (who == 0) 5 else (who - 1) % 5
-        val bgs = intArrayOf(0xFF2FB5A0.toInt(), 0xFF9B5BD6.toInt(), 0xFFE8913A.toInt(), 0xFF3F8EE8.toInt(), 0xFF59B84A.toInt(), 0xFFFF7A59.toInt())
-        val skins = intArrayOf(0xFFF3C7A0.toInt(), 0xFF8D5A3C.toInt(), 0xFFE0A87C.toInt(), 0xFFFAD8BC.toInt(), 0xFFB87A52.toInt(), 0xFFEFBE98.toInt())
-        val hairs = intArrayOf(0xFF3A2A20.toInt(), 0xFF141414.toInt(), 0xFFB5601D.toInt(), 0xFFE5BF63.toInt(), 0xFF6D3A9C.toInt(), 0xFF2B2B33.toInt())
-        val shirts = intArrayOf(0xFF2E5BA8.toInt(), 0xFFF2B33D.toInt(), 0xFFD94F5C.toInt(), 0xFF3C8F68.toInt(), 0xFF5A5FCC.toInt(), 0xFF1D8FE0.toInt())
+    fun avatar(c: Canvas, look: Int, x: Float, y: Float, r: Float, mood: Int) {
+        val l = LOOKS[look.coerceIn(0, LOOKS.size - 1)]
         val gray = mood == 3
         fun tone(col: Int) = if (gray) mix(col, Color.GRAY, .8f) else col
+        val skin = tone(l.skin)
+        val hair = tone(l.hair)
         c.save()
         c.clipPath(Path().apply { addCircle(x, y, r, Path.Direction.CW) })
         fill.color = Color.WHITE
-        fill.shader = LinearGradient(x, y - r, x, y + r, lighter(tone(bgs[k]), .25f), darker(tone(bgs[k]), .1f), Shader.TileMode.CLAMP)
+        fill.shader = LinearGradient(x, y - r, x, y + r, lighter(tone(l.bg), .25f), darker(tone(l.bg), .1f), Shader.TileMode.CLAMP)
         c.drawCircle(x, y, r, fill)
         fill.shader = null
-        // Spalle.
-        fill.color = tone(shirts[k])
-        c.drawOval(RectF(x - r * .85f, y + r * .5f, x + r * .85f, y + r * 1.5f), fill)
+        // Spalle e maglietta.
+        fill.color = tone(l.shirt)
+        c.drawOval(RectF(x - r * .92f, y + r * .5f, x + r * .92f, y + r * 1.6f), fill)
         // Capelli dietro.
-        fill.color = tone(hairs[k])
-        if (k == 1 || k == 3) c.drawRoundRect(RectF(x - r * .62f, y - r * .6f, x + r * .62f, y + r * .75f), r * .3f, r * .3f, fill)
-        // Collo e testa.
-        fill.color = tone(skins[k])
-        c.drawRect(x - r * .18f, y + r * .2f, x + r * .18f, y + r * .6f, fill)
-        c.drawOval(RectF(x - r * .5f, y - r * .6f, x + r * .5f, y + r * .5f), fill)
-        // Capelli davanti.
-        fill.color = tone(hairs[k])
-        when (k) {
-            0 -> c.drawArc(RectF(x - r * .56f, y - r * .72f, x + r * .56f, y + r * .1f), 180f, 180f, true, fill)
-            1, 3 -> c.drawArc(RectF(x - r * .55f, y - r * .7f, x + r * .55f, y + r * .05f), 190f, 160f, true, fill)
-            2 -> { c.drawArc(RectF(x - r * .54f, y - r * .7f, x + r * .54f, y), 180f, 180f, true, fill); c.drawCircle(x, y - r * .8f, r * .2f, fill) }
-            else -> for (i in -2..2) c.drawPath(Path().apply { moveTo(x + i * r * .2f - r * .12f, y - r * .5f); lineTo(x + i * r * .2f, y - r * .88f); lineTo(x + i * r * .2f + r * .12f, y - r * .5f); close() }, fill)
+        fill.color = hair
+        when (l.style) {
+            2, 7 -> c.drawRoundRect(RectF(x - r * .68f, y - r * .68f, x + r * .68f, y + r * .98f), r * .36f, r * .36f, fill)
+            4 -> c.drawRoundRect(RectF(x - r * .64f, y - r * .64f, x + r * .64f, y + r * .48f), r * .3f, r * .3f, fill)
         }
-        // Viso.
-        stroke(c, INK, r * .07f)
+        // Collo e colletto.
+        fill.color = darker(skin, .14f)
+        c.drawRect(x - r * .2f, y + r * .22f, x + r * .2f, y + r * .7f, fill)
+        fill.color = skin
+        c.drawPath(Path().apply { moveTo(x - r * .24f, y + r * .58f); lineTo(x, y + r * .84f); lineTo(x + r * .24f, y + r * .58f); close() }, fill)
+        // Orecchie.
+        for (d in intArrayOf(-1, 1)) c.drawOval(RectF(x + d * r * .5f - r * .09f, y - r * .12f, x + d * r * .5f + r * .09f, y + r * .14f), fill)
+        // Testa con ombra morbida.
+        val head = RectF(x - r * .5f, y - r * .64f, x + r * .5f, y + r * .52f)
+        fill.color = Color.WHITE
+        fill.shader = RadialGradient(x - r * .15f, y - r * .25f, r * .85f, lighter(skin, .12f), darker(skin, .1f), Shader.TileMode.CLAMP)
+        c.drawOval(head, fill)
+        fill.shader = null
+        // Capelli davanti.
+        fill.color = hair
+        when (l.style) {
+            0, 8 -> {
+                c.drawArc(RectF(x - r * .56f, y - r * .76f, x + r * .56f, y + r * .0f), 180f, 180f, true, fill)
+                c.drawPath(Path().apply { moveTo(x - r * .52f, y - r * .22f); quadTo(x - r * .05f, y - r * .5f, x + r * .52f, y - r * .24f); lineTo(x + r * .52f, y - r * .4f); lineTo(x - r * .52f, y - r * .4f); close() }, fill)
+            }
+            1 -> for (i in -2..2) c.drawPath(Path().apply { moveTo(x + i * r * .2f - r * .13f, y - r * .46f); lineTo(x + i * r * .2f, y - r * .92f); lineTo(x + i * r * .2f + r * .13f, y - r * .46f); close() }, fill)
+            2, 7 -> {
+                c.drawArc(RectF(x - r * .58f, y - r * .78f, x + r * .58f, y + r * .0f), 180f, 180f, true, fill)
+                c.drawPath(Path().apply { moveTo(x, y - r * .66f); quadTo(x - r * .42f, y - r * .38f, x - r * .52f, y + r * .1f); lineTo(x - r * .46f, y - r * .5f); close() }, fill)
+                c.drawPath(Path().apply { moveTo(x, y - r * .66f); quadTo(x + r * .42f, y - r * .38f, x + r * .52f, y + r * .1f); lineTo(x + r * .46f, y - r * .5f); close() }, fill)
+                if (l.style == 7) { dot(c, x - r * .64f, y + r * .72f, r * .17f, hair); dot(c, x + r * .64f, y + r * .72f, r * .17f, hair) }
+            }
+            3 -> {
+                c.drawArc(RectF(x - r * .56f, y - r * .76f, x + r * .56f, y + r * .0f), 180f, 180f, true, fill)
+                dot(c, x, y - r * .86f, r * .22f, hair)
+            }
+            4 -> {
+                c.drawArc(RectF(x - r * .56f, y - r * .76f, x + r * .56f, y + r * .0f), 180f, 180f, true, fill)
+                c.drawRoundRect(RectF(x - r * .52f, y - r * .5f, x + r * .52f, y - r * .26f), r * .1f, r * .1f, fill)
+            }
+            else -> {}
+        }
+        // Riflesso sui capelli.
+        fill.color = 0x30FFFFFF
+        c.drawArc(RectF(x - r * .36f, y - r * .7f, x + r * .1f, y - r * .42f), 190f, 120f, false, fill)
+        // Occhi.
+        stroke(c, INK, r * .06f)
         for (d in intArrayOf(-1, 1)) {
             val ex = x + d * r * .22f
-            val ey = y - r * .08f
+            val ey = y - r * .04f
             if (gray) {
                 c.drawLine(ex - r * .08f, ey - r * .08f, ex + r * .08f, ey + r * .08f, line)
                 c.drawLine(ex - r * .08f, ey + r * .08f, ex + r * .08f, ey - r * .08f, line)
             } else {
                 fill.color = Color.WHITE
-                c.drawOval(RectF(ex - r * .1f, ey - r * .11f, ex + r * .1f, ey + r * .11f), fill)
-                dot(c, ex, ey + r * .01f, r * .06f, INK)
+                c.drawOval(RectF(ex - r * .11f, ey - r * .13f, ex + r * .11f, ey + r * .13f), fill)
+                dot(c, ex, ey + r * .01f, r * .08f, l.iris)
+                dot(c, ex, ey + r * .01f, r * .045f, INK)
+                dot(c, ex - r * .03f, ey - r * .04f, r * .025f, Color.WHITE)
+                if (l.female) {
+                    c.drawLine(ex + d * r * .1f, ey - r * .1f, ex + d * r * .17f, ey - r * .17f, line)
+                    c.drawLine(ex + d * r * .05f, ey - r * .13f, ex + d * r * .1f, ey - r * .21f, line)
+                }
                 // Sopracciglia.
-                val tilt = if (mood == 2) -d * r * .06f else 0f
-                c.drawLine(ex - r * .1f, ey - r * .2f - tilt, ex + r * .1f, ey - r * .2f + tilt, line)
+                stroke(c, hair, r * .075f)
+                val tilt = if (mood == 2) -d * r * .07f else 0f
+                c.drawLine(ex - r * .12f, ey - r * .22f - tilt, ex + r * .12f, ey - r * .24f + tilt, line)
+                stroke(c, INK, r * .06f)
                 fill.color = 0x44FF5A6E
-                c.drawCircle(x + d * r * .36f, y + r * .16f, r * .08f, fill)
+                c.drawCircle(x + d * r * .36f, y + r * .18f, r * .09f, fill)
             }
         }
-        accessory(c, k, x, y, r)
-        stroke(c, INK, r * .07f)
-        val mouth = RectF(x - r * .17f, y + r * .1f, x + r * .17f, y + r * .34f)
+        // Naso.
+        stroke(c, darker(skin, .22f), r * .05f)
+        c.drawLine(x - r * .01f, y + r * .0f, x - r * .05f, y + r * .15f, line)
+        c.drawLine(x - r * .05f, y + r * .15f, x + r * .04f, y + r * .16f, line)
+        // Barba.
+        if (l.style == 8) {
+            fill.color = hair
+            c.drawArc(RectF(x - r * .5f, y - r * .08f, x + r * .5f, y + r * .54f), 0f, 180f, true, fill)
+        }
+        accessory(c, l.acc, x, y, r)
+        val mouthColor = if (l.style == 8) Color.WHITE else if (l.female) 0xFFC2334D.toInt() else INK
+        stroke(c, mouthColor, r * .07f)
+        val mouth = RectF(x - r * .17f, y + r * .12f, x + r * .17f, y + r * .34f)
         when (mood) {
-            1 -> { fill.color = 0xFF7A1F1F.toInt(); c.drawArc(RectF(x - r * .2f, y + r * .08f, x + r * .2f, y + r * .36f), 0f, 180f, true, fill) }
+            1 -> { fill.color = 0xFF7A1F1F.toInt(); c.drawArc(RectF(x - r * .2f, y + r * .1f, x + r * .2f, y + r * .38f), 0f, 180f, true, fill) }
             2 -> { mouth.offset(0f, r * .12f); c.drawArc(mouth, 200f, 140f, false, line) }
-            3 -> c.drawLine(x - r * .12f, y + r * .24f, x + r * .12f, y + r * .24f, line)
+            3 -> c.drawLine(x - r * .12f, y + r * .26f, x + r * .12f, y + r * .26f, line)
             else -> c.drawArc(mouth, 20f, 140f, false, line)
         }
         c.restore()
     }
 
-    private fun accessory(c: Canvas, k: Int, x: Float, y: Float, r: Float) {
-        when (k) {
-            0 -> { // cuffie
-                stroke(c, 0xFF22232B.toInt(), r * .1f)
-                c.drawArc(RectF(x - r * .64f, y - r * .8f, x + r * .64f, y + r * .3f), 190f, 160f, false, line)
-                box(c, RectF(x - r * .72f, y - r * .2f, x - r * .46f, y + r * .24f), r * .09f, 0xFFE24B4B.toInt())
-                box(c, RectF(x + r * .46f, y - r * .2f, x + r * .72f, y + r * .24f), r * .09f, 0xFFE24B4B.toInt())
-            }
+    private fun accessory(c: Canvas, acc: Int, x: Float, y: Float, r: Float) {
+        when (acc) {
             1 -> { // occhiali tondi
                 stroke(c, 0xFF22232B.toInt(), r * .06f)
-                for (d in intArrayOf(-1, 1)) c.drawCircle(x + d * r * .22f, y - r * .07f, r * .17f, line)
-                c.drawLine(x - r * .05f, y - r * .08f, x + r * .05f, y - r * .08f, line)
+                for (d in intArrayOf(-1, 1)) c.drawCircle(x + d * r * .22f, y - r * .04f, r * .17f, line)
+                c.drawLine(x - r * .05f, y - r * .05f, x + r * .05f, y - r * .05f, line)
             }
-            2 -> { // orecchini e fiocco
+            2 -> { // orecchini
                 dot(c, x - r * .5f, y + r * .2f, r * .07f, 0xFFFFD23C.toInt())
                 dot(c, x + r * .5f, y + r * .2f, r * .07f, 0xFFFFD23C.toInt())
-                dot(c, x, y - r * .8f, r * .2f, 0xFFFF5A8A.toInt())
             }
             3 -> { // cappellino
                 fill.color = 0xFF2F8FFF.toInt()
-                c.drawArc(RectF(x - r * .56f, y - r * .74f, x + r * .56f, y + r * .0f), 180f, 180f, true, fill)
-                box(c, RectF(x - r * .2f, y - r * .26f, x + r * .75f, y - r * .12f), r * .06f, 0xFF1B5FC8.toInt())
+                c.drawArc(RectF(x - r * .58f, y - r * .78f, x + r * .58f, y + r * .0f), 180f, 180f, true, fill)
+                box(c, RectF(x - r * .2f, y - r * .3f, x + r * .78f, y - r * .16f), r * .06f, 0xFF1B5FC8.toInt())
             }
             4 -> { // bandana
-                box(c, RectF(x - r * .52f, y - r * .48f, x + r * .52f, y - r * .32f), r * .05f, 0xFFE24B4B.toInt())
-                dot(c, x + r * .52f, y - r * .4f, r * .1f, 0xFFE24B4B.toInt())
+                box(c, RectF(x - r * .53f, y - r * .5f, x + r * .53f, y - r * .34f), r * .05f, 0xFFE24B4B.toInt())
+                dot(c, x + r * .54f, y - r * .42f, r * .1f, 0xFFE24B4B.toInt())
             }
             5 -> { // occhiali da sole
-                box(c, RectF(x - r * .42f, y - r * .2f, x - r * .03f, y + r * .04f), r * .08f, 0xFF15151C.toInt())
-                box(c, RectF(x + r * .03f, y - r * .2f, x + r * .42f, y + r * .04f), r * .08f, 0xFF15151C.toInt())
-                c.drawLine(x - r * .03f, y - r * .14f, x + r * .03f, y - r * .14f, line)
+                box(c, RectF(x - r * .42f, y - r * .18f, x - r * .03f, y + r * .06f), r * .08f, 0xFF15151C.toInt())
+                box(c, RectF(x + r * .03f, y - r * .18f, x + r * .42f, y + r * .06f), r * .08f, 0xFF15151C.toInt())
+                stroke(c, 0xFF15151C.toInt(), r * .05f)
+                c.drawLine(x - r * .03f, y - r * .12f, x + r * .03f, y - r * .12f, line)
+            }
+            6 -> { // fiocco
+                dot(c, x + r * .34f, y - r * .6f, r * .1f, 0xFFFF5A8A.toInt())
+                dot(c, x + r * .52f, y - r * .52f, r * .1f, 0xFFFF5A8A.toInt())
+                dot(c, x + r * .43f, y - r * .56f, r * .06f, 0xFFFFD23C.toInt())
+            }
+            7 -> { // lentiggini
+                fill.color = 0x88A5521B.toInt()
+                for (d in intArrayOf(-1, 1)) for (i in 0..2) c.drawCircle(x + d * r * (.28f + i * .06f), y + r * (.1f + (i % 2) * .06f), r * .025f, fill)
+            }
+            8 -> { // cuffie
+                stroke(c, 0xFF22232B.toInt(), r * .1f)
+                c.drawArc(RectF(x - r * .66f, y - r * .82f, x + r * .66f, y + r * .3f), 190f, 160f, false, line)
+                box(c, RectF(x - r * .74f, y - r * .2f, x - r * .46f, y + r * .24f), r * .09f, 0xFFE24B4B.toInt())
+                box(c, RectF(x + r * .46f, y - r * .2f, x + r * .74f, y + r * .24f), r * .09f, 0xFFE24B4B.toInt())
             }
         }
     }

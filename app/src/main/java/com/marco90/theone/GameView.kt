@@ -289,25 +289,21 @@ class GameView(context: Context) : View(context) {
                 fx("draw", delay)
                 val (x, y) = seat(e.player)
                 repeat(min(e.count, 8)) { flights += Flight(null, deckX, centerY, x, y, t + delay + it * 170L, 72f, if (e.player == 0) 80f else 30f) }
-                told += "${NAMES[e.player]}: +${e.count}"
+                if (e.count < 2) told += "${NAMES[e.player]}: +${e.count}"
                 if (e.count >= 2) setPop(if (e.player == 0) "PESCHI +${e.count}" else "${NAMES[e.player].uppercase()} PESCA +${e.count}", "", 0xFFFF5252.toInt(), t, false)
                 if (e.player == 0) drawnCards += e.count
             }
             is Event.Out -> {
-                told += if (e.player == 0) "Sei fuori!" else "${NAMES[e.player]} è fuori!"
                 setPop(if (e.player == 0) "SEI FUORI!" else "${NAMES[e.player].uppercase()} È FUORI!", "", 0xFFFF5252.toInt(), t + delay + FLY.toLong(), false)
             }
             is Event.Swapped -> {
-                told += "${NAMES[e.a]} scambia la mano con ${NAMES[e.b]}"
                 setPop("SCAMBIO!", "${NAMES[e.a]} ↔ ${NAMES[e.b]}", GOLD, t + delay + FLY.toLong(), false)
             }
-            is Event.Rotated -> told += "Le mani girano!"
+            is Event.Rotated -> {}
             is Event.Forgot -> {
-                told += if (e.player == 0) "Non hai detto ONE!" else "${NAMES[e.player]} si è scordato ONE!"
                 setPop(if (e.player == 0) "NON HAI DETTO ONE!" else "${NAMES[e.player].uppercase()} SI È SCORDATO ONE!", "pesca 2 carte", 0xFFFF5252.toInt(), t, false)
             }
             is Event.Skipped -> {
-                told += if (e.player == 0) "Salti il turno" else "${NAMES[e.player]} salta"
                 fx("skip", delay + FLY.toLong() / 2)
                 setPop(if (e.player == 0) "SALTI!" else "${NAMES[e.player].uppercase()} SALTA!", "", GOLD, t + delay + FLY.toLong() / 2, false)
             }

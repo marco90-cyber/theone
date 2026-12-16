@@ -23,9 +23,6 @@ private enum class Screen { MENU, CONFIG, CUSTOM, SETTINGS, STATS, GAME }
 private enum class Ask { NONE, COLOR, TARGET, QUIT }
 
 private const val W = 360f
-private const val FLY = 650f
-private const val STEP = 120L
-private const val POP = 2200f
 private val NAMES = arrayOf("Tu", "Pino", "Lulù", "Gigi", "Mimì", "Rocco")
 private val MODES = arrayOf("Classica", "Senza pietà", "Su misura")
 private val LEVELS = arrayOf("Facile", "Normale", "Difficile")
@@ -75,6 +72,17 @@ class GameView(context: Context) : View(context) {
     private var landedAt = -1000L
     private var turns = 0
     private var drawnCards = 0
+    private var speed = prefs.getInt("speed", 1)
+    private var sound = prefs.getBoolean("sound", true)
+    private var vibe = prefs.getBoolean("vibe", true)
+    private var oneGrace = false
+    private var oneOk = false
+    private var oneSaid = false
+
+    private val spd get() = when (speed) { 0 -> 1.5f; 2 -> .6f; else -> 1f }
+    private val FLY get() = 650f * spd
+    private val STEP get() = (120 * spd).toLong()
+    private val POP get() = 2200f * spd
     private var dealEnd = 0L
     private var dealStart = 0L
     private class Pop(val text: String, val sub: String, val color: Int, val at: Long, val big: Boolean)
@@ -101,13 +109,35 @@ class GameView(context: Context) : View(context) {
     private var dragging = false
 
     private val botTurn = Runnable { playBot() }
+    private val graceEnd = Runnable { endGrace(false) }
+
+    private fun fx(name: String, delay: Long = 0L, haptic: Int = 0) {
+        postDelayed({
+            if (sound) Sfx.play(name)
+            if (vibe && haptic != 0) performHapticFeedback(haptic)
+        }, delay)
+    }
+
+    /** Dopo aver giocato la penultima carta c'è un attimo per premere THE ONE!. */
+    private fun endGrace(pressed: Boolean) {
+        val g = game ?: return
+        removeCallbacks(graceEnd)
+        if (!oneGrace) return
+        oneGrace = false
+        if (pressed) {
+            setPop("THE ONE!", "Tu", GOLD, now(), true)
+            fx("one", 0, android.view.HapticFeedbackConstants.LONG_PRESS)
+            schedule()
+        } else act(g) { g.forgetOne(0) }
+        invalidate()
+    }
 
     init { CardArt.backStyle = prefs.getInt("back", 0) }
 
     private fun now() = SystemClock.uptimeMillis()
 
-    fun pause() { running = false; removeCallbacks(botTurn) }
-    fun resume() { running = true; schedule() }
+    fun pause() { running = false; removeCallbacks(botTurn); removeCallbacks(graceEnd) }
+    fun resume() { running = true; if (oneGrace) postDelayed(graceEnd, 2500) else schedule() }
 
     /** Tasto indietro: false se si può uscire dall'app. */
     fun back(): Boolean {
@@ -177,6 +207,8 @@ class GameView(context: Context) : View(context) {
         shownTop = g.top
         message = "Tocca a te!"
         pops.clear()
+        oneGrace = false
+        removeCallbacks(graceEnd)
         val t0 = now()
         dealStart = t0
         val total = g.players * HAND
@@ -202,7 +234,7 @@ class GameView(context: Context) : View(context) {
     private fun schedule() {
         removeCallbacks(botTurn)
         val g = game ?: return
-        if (running && screen == Screen.GAME && ask != Ask.QUIT && !finished(g) && g.turn != 0) postDelayed(botTurn, max(2300L, dealEnd - now() + 900))
+        if (running && !oneGrace && screen == Screen.GAME && ask != Ask.QUIT && !finished(g) && g.turn != 0) postDelayed(botTurn, max((2300 * spd).toLong(), dealEnd - now() + 900))
     }
 
     private fun playBot() {
@@ -232,12 +264,15 @@ class GameView(context: Context) : View(context) {
                 delay = FLY.toLong()
                 if (e.player == 0) turns++
                 popFor(g, e.card, t + FLY.toLong())
+                fx(if (e.card.kind == Kind.NUMBER) "play" else "special", FLY.toLong(), if (e.player == 0) android.view.HapticFeedbackConstants.KEYBOARD_TAP else 0)
                 if (e.card.isWild && e.card.kind != Kind.ROULETTE) {
                     val who2 = if (e.player == 0) "Scegli" else NAMES[e.player] + " sceglie"
+                    fx("color", FLY.toLong() + 400)
                     setPop("COLORE: ${SUIT_NAMES[g.color].uppercase()}", "$who2 ${SUIT_NAMES[g.color].lowercase()}", CLASSIC[g.color], t + FLY.toLong(), false)
                 }
             }
             is Event.Drew -> {
+                fx("draw", delay)
                 val (x, y) = seat(e.player)
                 repeat(min(e.count, 8)) { flights += Flight(null, deckX, centerY, x, y, t + delay + it * 170L, 72f, if (e.player == 0) 80f else 30f) }
                 told += "${NAMES[e.player]}: +${e.count}"
@@ -253,9 +288,13 @@ class GameView(context: Context) : View(context) {
                 setPop("SCAMBIO!", "${NAMES[e.a]} ↔ ${NAMES[e.b]}", GOLD, t + delay + FLY.toLong(), false)
             }
             is Event.Rotated -> told += "Le mani girano!"
-            is Event.Forgot -> told += if (e.player == 0) "Non hai detto ONE!" else "${NAMES[e.player]} si è scordato ONE!"
+            is Event.Forgot -> {
+                told += if (e.player == 0) "Non hai detto ONE!" else "${NAMES[e.player]} si è scordato ONE!"
+                setPop(if (e.player == 0) "NON HAI DETTO ONE!" else "${NAMES[e.player].uppercase()} SI È SCORDATO ONE!", "pesca 2 carte", 0xFFFF5252.toInt(), t, false)
+            }
             is Event.Skipped -> {
                 told += if (e.player == 0) "Salti il turno" else "${NAMES[e.player]} salta"
+                fx("skip", delay + FLY.toLong() / 2)
                 setPop(if (e.player == 0) "SALTI!" else "${NAMES[e.player].uppercase()} SALTA!", "", GOLD, t + delay + FLY.toLong() / 2, false)
             }
             is Event.Won -> {}
@@ -264,8 +303,9 @@ class GameView(context: Context) : View(context) {
             setPop("COLORE: ${SUIT_NAMES[g.color].uppercase()}", (if (who == 0) "Scegli " else NAMES[who] + " sceglie ") + SUIT_NAMES[g.color].lowercase(), CLASSIC[g.color], t + 200L, false)
         }
         for (e in g.events) if (e is Event.Played && g.rules.callOne && !g.out[e.player] && g.hands[e.player].size == 1 &&
-            g.events.none { it is Event.Forgot && it.player == e.player }) {
+            g.events.none { it is Event.Forgot && it.player == e.player } && (e.player != 0 || oneOk)) {
             setPop("THE ONE!", if (e.player == 0) "Tu" else NAMES[e.player], GOLD, t + FLY.toLong(), true)
+            fx("one", FLY.toLong(), android.view.HapticFeedbackConstants.LONG_PRESS)
         }
         if (g.drawn != null && who == 0) told += "Gioca la carta pescata" + if (g.rules.drawUntil) "" else " o passa"
         message = when {
@@ -277,6 +317,7 @@ class GameView(context: Context) : View(context) {
         if (finished(g) && !recorded) {
             recorded = true
             finishedAt = t
+            fx(if (g.winner == 0) "win" else "lose", 900, android.view.HapticFeedbackConstants.LONG_PRESS)
             val key = if (g.winner == 0) "won$mode" else "lost$mode"
             prefs.edit().putInt(key, prefs.getInt(key, 0) + 1).apply()
         }
@@ -305,7 +346,7 @@ class GameView(context: Context) : View(context) {
 
     /** Le scritte si mettono in fila, così si leggono una dopo l'altra. */
     private fun setPop(text: String, sub: String, color: Int, at: Long, big: Boolean) {
-        val start = max(at, (pops.maxOfOrNull { it.at } ?: 0L) + 1500L)
+        val start = max(at, (pops.maxOfOrNull { it.at } ?: 0L) + (1500 * spd).toLong())
         pops += Pop(text, sub, color, start, big)
     }
 
@@ -328,7 +369,15 @@ class GameView(context: Context) : View(context) {
         val color = if (chosenColor >= 0) chosenColor else 0
         val victim = if (target >= 0) target else (1 until g.players).first { !g.out[it] }
         val declared = said
-        act(g) { g.play(card, color, victim, declared) }
+        oneOk = declared
+        val moved = g.rules.sevenZero && card.kind == Kind.NUMBER && (card.number == 0 || card.number == 7)
+        act(g) { g.play(card, color, victim, true) }
+        if (g.rules.callOne && !declared && !moved && !finished(g) && g.hands[0].size == 1) {
+            oneGrace = true
+            removeCallbacks(botTurn)
+            postDelayed(graceEnd, (3200 * spd).toLong())
+            message = "Premi THE ONE! subito!"
+        }
     }
 
     private fun wins() = (0..2).sumOf { prefs.getInt("won$it", 0) }
@@ -642,16 +691,32 @@ class GameView(context: Context) : View(context) {
 
     private fun settingsScreen(c: Canvas) {
         header(c, "Impostazioni")
-        switchRow(c, RectF(16f, 72f, W - 16f, 128f), "Animazioni vivaci", "pulsazioni, coriandoli e carte che fluttuano", ambient) {
+        switchRow(c, RectF(16f, 70f, W - 16f, 122f), "Animazioni vivaci", "pulsazioni, coriandoli e carte che fluttuano", ambient) {
             ambient = !ambient
             prefs.edit().putBoolean("ambient", ambient).apply()
         }
-        val r = RectF(16f, 140f, W - 16f, 270f)
+        switchRow(c, RectF(16f, 128f, W - 16f, 180f), "Suoni", "effetti per carte, pesca e vittoria", sound) {
+            sound = !sound
+            prefs.edit().putBoolean("sound", sound).apply()
+            if (sound) Sfx.play("play")
+        }
+        switchRow(c, RectF(16f, 186f, W - 16f, 238f), "Vibrazione", "un piccolo tocco quando giochi", vibe) {
+            vibe = !vibe
+            prefs.edit().putBoolean("vibe", vibe).apply()
+        }
+        val sp = RectF(16f, 246f, W - 16f, 322f)
+        panel(c, sp)
+        CardArt.text(c, "Velocità del gioco", sp.left + 16f, sp.top + 20f, 16f, WHITE, align = Paint.Align.LEFT)
+        segmented(c, RectF(sp.left + 10f, sp.top + 32f, sp.right - 10f, sp.top + 68f), listOf("Lenta", "Normale", "Veloce"), speed) {
+            speed = it
+            prefs.edit().putInt("speed", it).apply()
+        }
+        val r = RectF(16f, 332f, W - 16f, 454f)
         panel(c, r)
-        CardArt.text(c, "Dorso delle carte", r.left + 16f, r.top + 24f, 16f, WHITE, align = Paint.Align.LEFT)
+        CardArt.text(c, "Dorso delle carte", r.left + 16f, r.top + 22f, 16f, WHITE, align = Paint.Align.LEFT)
         for (i in 0..3) {
             val x = r.left + 30f + i * 76f
-            val card = RectF(x, r.top + 44f, x + 50f, r.top + 119f)
+            val card = RectF(x, r.top + 38f, x + 50f, r.top + 113f)
             if (i == CardArt.backStyle) CardArt.box(c, RectF(card).apply { inset(-5f, -5f) }, 12f, alpha(GOLD, 70), 2.5f, GOLD)
             val old = CardArt.backStyle
             CardArt.backStyle = i
@@ -659,12 +724,12 @@ class GameView(context: Context) : View(context) {
             CardArt.backStyle = old
             buttons += Button(RectF(card).apply { inset(-5f, -5f) }) { CardArt.backStyle = i; prefs.edit().putInt("back", i).apply() }
         }
-        gloss(c, RectF(16f, 286f, W - 16f, 338f), "Azzera statistiche", RED, 16f, null) {
+        gloss(c, RectF(16f, 470f, W - 16f, 518f), "Azzera statistiche", RED, 16f, null) {
             val e = prefs.edit()
             for (i in 0..2) e.putInt("won$i", 0).putInt("lost$i", 0)
             e.apply()
         }
-        CardArt.text(c, "Vinte ${wins()} · Perse ${losses()}", W / 2, 362f, 13f, GREY)
+        CardArt.text(c, "Vinte ${wins()} · Perse ${losses()}", W / 2, 540f, 13f, GREY)
         CardArt.text(c, "TheOne è un gioco originale, non affiliato a Mattel né a UNO.", W / 2, h - 24f, 10f, GREY)
     }
 
@@ -792,15 +857,15 @@ class GameView(context: Context) : View(context) {
         // Messaggio.
         val my = cy + 122f
         CardArt.box(c, RectF(92f, my - 16f, W - 20f, my + 16f), 16f, 0xB3081A55.toInt(), 1.5f, EDGE)
-        val hint = mine && g.rules.callOne && !said && (g.hands[0].size == 2 || g.hands[0].any { card -> card.kind == Kind.DISCARD_ALL && g.hands[0].count { it.color == card.color } == g.hands[0].size - 1 })
-        val shownMsg = if (hint) "Premi THE ONE! e poi gioca" else message
+        val hint = oneGrace || mine && g.rules.callOne && !said && (g.hands[0].size == 2 || g.hands[0].any { card -> card.kind == Kind.DISCARD_ALL && g.hands[0].count { it.color == card.color } == g.hands[0].size - 1 })
+        val shownMsg = if (oneGrace) "Premi THE ONE! subito!" else if (hint) "Premi THE ONE! e poi gioca" else message
         CardArt.text(c, shownMsg, (92f + W - 20f) / 2, my, if (shownMsg.length > 26) 11.5f else 14f, if (hint) GOLD else WHITE)
 
         // Bottoni sotto la mano.
         val hand = g.hands[0]
         val nearOne = hand.size == 2 || hand.any { card -> card.kind == Kind.DISCARD_ALL && hand.count { it.color == card.color } == hand.size - 1 }
         val canPass = mine && g.drawn != null && !g.rules.drawUntil
-        val canOne = mine && g.rules.callOne && nearOne
+        val canOne = oneGrace || (mine && g.rules.callOne && nearOne)
         val by = h - 48f
         fun slot(r: RectF, label: String, col: IntArray, on: Boolean, tc: Int, a: () -> Unit) {
             val n = buttons.size
@@ -812,8 +877,8 @@ class GameView(context: Context) : View(context) {
         }
         slot(RectF(12f, by, 122f, by + 38f), if (g.pending > 0) "Prendi +${g.pending}" else "Pesca", BLUE, canTake, Color.WHITE) { act(g) { g.take() } }
         slot(RectF(130f, by, 230f, by + 38f), "Passa", STEEL, canPass, Color.WHITE) { act(g) { g.pass() } }
-        if (canOne && !said) CardArt.glow(c, 293f, by + 19f, 62f + pulse * 10f, 0xAAFFD23C.toInt())
-        slot(RectF(238f, by, 348f, by + 38f), if (said) "THE ONE! ✓" else "THE ONE!", if (said) GREEN else YELLOW, canOne, if (said) Color.WHITE else DARK_TEXT) { said = !said }
+        if (canOne && (!said || oneGrace)) CardArt.glow(c, 293f, by + 19f, 62f + pulse * 10f, 0xAAFFD23C.toInt())
+        slot(RectF(238f, by, 348f, by + 38f), if (said) "THE ONE! ✓" else "THE ONE!", if (said) GREEN else YELLOW, canOne, if (said) Color.WHITE else DARK_TEXT) { if (oneGrace) endGrace(true) else said = !said }
 
         // La mia mano a ventaglio; si scorre col dito quando è lunga.
         val cw = 76f
@@ -1028,6 +1093,7 @@ class GameView(context: Context) : View(context) {
                 // L'ultimo disegnato sta sopra.
                 val hit = buttons.lastOrNull { it.rect.contains(x, y) }
                 if (hit != null) {
+                    fx("tap", 0, android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                     performClick()
                     hit.action()
                     invalidate()

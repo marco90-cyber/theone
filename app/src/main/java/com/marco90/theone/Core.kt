@@ -256,6 +256,13 @@ class Game(val players: Int, val rules: Rules, private val rnd: Random = Random.
         if (!over) turn = next(p)
     }
 
+    /** Chi ha una carta sola e non ha detto ONE pesca 2 (usata dopo il tempo concesso per dichiararlo). */
+    fun forgetOne(p: Int) {
+        if (over || out[p] || hands[p].size != 1) return
+        events += Event.Forgot(p)
+        give(p, 2)
+    }
+
     private fun give(p: Int, n: Int) {
         var got = 0
         while (got < n && !out[p]) {

@@ -343,6 +343,8 @@ object CardArt {
                 c.drawCircle(x + d * r * .36f, y + r * .16f, r * .08f, fill)
             }
         }
+        accessory(c, k, x, y, r)
+        stroke(c, INK, r * .07f)
         val mouth = RectF(x - r * .17f, y + r * .1f, x + r * .17f, y + r * .34f)
         when (mood) {
             1 -> { fill.color = 0xFF7A1F1F.toInt(); c.drawArc(RectF(x - r * .2f, y + r * .08f, x + r * .2f, y + r * .36f), 0f, 180f, true, fill) }
@@ -351,6 +353,41 @@ object CardArt {
             else -> c.drawArc(mouth, 20f, 140f, false, line)
         }
         c.restore()
+    }
+
+    private fun accessory(c: Canvas, k: Int, x: Float, y: Float, r: Float) {
+        when (k) {
+            0 -> { // cuffie
+                stroke(c, 0xFF22232B.toInt(), r * .1f)
+                c.drawArc(RectF(x - r * .64f, y - r * .8f, x + r * .64f, y + r * .3f), 190f, 160f, false, line)
+                box(c, RectF(x - r * .72f, y - r * .2f, x - r * .46f, y + r * .24f), r * .09f, 0xFFE24B4B.toInt())
+                box(c, RectF(x + r * .46f, y - r * .2f, x + r * .72f, y + r * .24f), r * .09f, 0xFFE24B4B.toInt())
+            }
+            1 -> { // occhiali tondi
+                stroke(c, 0xFF22232B.toInt(), r * .06f)
+                for (d in intArrayOf(-1, 1)) c.drawCircle(x + d * r * .22f, y - r * .07f, r * .17f, line)
+                c.drawLine(x - r * .05f, y - r * .08f, x + r * .05f, y - r * .08f, line)
+            }
+            2 -> { // orecchini e fiocco
+                dot(c, x - r * .5f, y + r * .2f, r * .07f, 0xFFFFD23C.toInt())
+                dot(c, x + r * .5f, y + r * .2f, r * .07f, 0xFFFFD23C.toInt())
+                dot(c, x, y - r * .8f, r * .2f, 0xFFFF5A8A.toInt())
+            }
+            3 -> { // cappellino
+                fill.color = 0xFF2F8FFF.toInt()
+                c.drawArc(RectF(x - r * .56f, y - r * .74f, x + r * .56f, y + r * .0f), 180f, 180f, true, fill)
+                box(c, RectF(x - r * .2f, y - r * .26f, x + r * .75f, y - r * .12f), r * .06f, 0xFF1B5FC8.toInt())
+            }
+            4 -> { // bandana
+                box(c, RectF(x - r * .52f, y - r * .48f, x + r * .52f, y - r * .32f), r * .05f, 0xFFE24B4B.toInt())
+                dot(c, x + r * .52f, y - r * .4f, r * .1f, 0xFFE24B4B.toInt())
+            }
+            5 -> { // occhiali da sole
+                box(c, RectF(x - r * .42f, y - r * .2f, x - r * .03f, y + r * .04f), r * .08f, 0xFF15151C.toInt())
+                box(c, RectF(x + r * .03f, y - r * .2f, x + r * .42f, y + r * .04f), r * .08f, 0xFF15151C.toInt())
+                c.drawLine(x - r * .03f, y - r * .14f, x + r * .03f, y - r * .14f, line)
+            }
+        }
     }
 
     // ---- icone ----

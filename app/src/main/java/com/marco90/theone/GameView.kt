@@ -395,7 +395,7 @@ class GameView(context: Context) : View(context) {
         val sy = h * .3f
         val spots = when (n) {
             1 -> listOf(W / 2 to 104f)
-            2 -> listOf(44f to sy, W - 44f to sy)
+            2 -> listOf(96f to 112f, W - 96f to 112f)
             3 -> listOf(44f to sy, W / 2 to 104f, W - 44f to sy)
             4 -> listOf(44f to sy, 126f to 104f, 234f to 104f, W - 44f to sy)
             else -> listOf(44f to sy, 84f to 104f, 180f to 104f, 276f to 104f, W - 44f to sy)

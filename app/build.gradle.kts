@@ -13,7 +13,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = build
-        versionName = "0.1.$build"
+        versionName = "0.2.$build"
     }
     // Chiave di prova condivisa: serve solo ad aggiornare l'app senza disinstallarla.
     signingConfigs {

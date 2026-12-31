@@ -48,6 +48,7 @@ class PreviewTest {
     @Test
     fun carte() {
         CardArt.backStyle = 0
+        CardArt.density = 0f
         val cards = buildDeck(true).distinctBy { it.kind to (it.color == 0) } + buildDeck(false).filter { it.isWild }.distinctBy { it.kind }
         val sheet = Bitmap.createBitmap(6 * 190 + 10, (cards.size + 5) / 6 * 280 + 10, Bitmap.Config.ARGB_8888)
         val cv = Canvas(sheet)
@@ -74,7 +75,7 @@ class PreviewTest {
         val rnd = kotlin.random.Random(7)
         repeat(3000) { n ->
             // Ogni tanto una partita nuova, con avversari, difficoltà e modalità diversi.
-            if (n % 300 == 150) { v.debugSetup(rnd.nextInt(1, 6), rnd.nextInt(0, 3)); v.startGame(rnd.nextInt(0, 3)) }
+            if (n % 300 == 150) { v.debugSetup(rnd.nextInt(1, 6), rnd.nextInt(0, 3)); v.debugCup(listOf(0, 200, 500).random(rnd)); v.startGame(rnd.nextInt(0, 3)) }
             // I bottoni nascono quando si disegna.
             v.draw(canvas)
             val (x, y) = when (rnd.nextInt(10)) {
@@ -102,6 +103,8 @@ class PreviewTest {
         v.show("custom"); main.idleFor(Duration.ofMillis(50)); shot(v, "sumisura")
         v.show("settings"); main.idleFor(Duration.ofMillis(50)); shot(v, "impostazioni")
         v.show("stats"); main.idleFor(Duration.ofMillis(50)); shot(v, "statistiche")
+        v.show("goals"); main.idleFor(Duration.ofMillis(50)); shot(v, "traguardi")
+        v.show("help"); main.idleFor(Duration.ofMillis(50)); shot(v, "comesigioca")
         v.show("menu")
         v.debugSetup(5, 1)
         v.startGame(1)
@@ -123,5 +126,11 @@ class PreviewTest {
         v.debugWin()
         main.idleFor(Duration.ofMillis(1800))
         shot(v, "vittoria")
+        v.debugCup(500)
+        v.debugSetup(4, 2)
+        v.startGame(0)
+        v.debugWin()
+        main.idleFor(Duration.ofMillis(3500))
+        shot(v, "torneo")
     }
 }

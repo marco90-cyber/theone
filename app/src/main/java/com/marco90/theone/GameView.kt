@@ -15,14 +15,25 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-private enum class Screen { MENU, CONFIG, CUSTOM, SETTINGS, STATS, GAME }
+private enum class Screen { MENU, CONFIG, CUSTOM, SETTINGS, STATS, GOALS, HELP, GAME }
 private enum class Ask { NONE, COLOR, TARGET, QUIT }
 
 private const val W = 360f
+/** Quanto bisogna sollevare una carta per giocarla. */
+private const val PLAY_LIFT = 70f
+/** Sotto questa altezza (tablet) si rimpicciolisce tutto e si centra, invece di accavallare. */
+private const val MIN_H = 700f
+private val CUPS = intArrayOf(0, 200, 500)
+private val SAY_HIT = listOf("Ahia!", "Ma dai!", "Me la paghi!", "Nooo!", "Che botta!")
+private val SAY_SKIP = listOf("Uffa!", "Ehi!", "E io?", "Vabbè…")
+private val SAY_GIVE = listOf("Tieni!", "Un regalino!", "Ops!", "Buon appetito!")
+private val SAY_ONE = listOf("Ci siamo quasi!", "Attenti a me!", "Ho quasi vinto!")
+private val SAY_LAUGH = listOf("Ah ah!", "Te lo sei scordato!", "Beccato!")
 private var NAMES = arrayOf("Tu", "Pino", "Lulù", "Gigi", "Mimì", "Rocco")
 private val MALE_NAMES = listOf("Pino", "Rocco", "Luca", "Dario", "Enzo", "Nico", "Teo", "Gino", "Paolo", "Sandro")
 private val FEMALE_NAMES = listOf("Lulù", "Mimì", "Sofia", "Giada", "Carla", "Elena", "Nina", "Bea", "Ilaria", "Marta")
@@ -79,6 +90,23 @@ class GameView(context: Context) : View(context) {
     private var vibe = prefs.getBoolean("vibe", true)
     private var oneGrace = false
     private var looks = IntArray(6) { it }
+
+    private val progress = Progress(prefs)
+    private var myLook = prefs.getInt("look", 0).coerceIn(0, CardArt.looksCount - 1)
+    /** Punti da raggiungere scelti dal giocatore (0 = una mano sola) e quelli della partita in corso. */
+    private var goal = prefs.getInt("goal", 0)
+    private var cup = 0
+    private val scores = IntArray(6)
+    private var round = 1
+    private var matchLevel = level
+    private var maxHand = 0
+    private var biggestHit = 0
+    private var knockouts = 0
+    private var lastHitter = -1
+    private var reward: Pair<Int, List<Int>>? = null
+    private var saved: String? = prefs.getString("saved", null)
+    private var helpFrom = Screen.SETTINGS
+    private var wipeAsked = false
     private var oneOk = false
     private var oneSaid = false
 
@@ -96,6 +124,30 @@ class GameView(context: Context) : View(context) {
 
     private var unit = 1f
     private var h = 780f
+    /** Margine ai lati quando lo schermo è largo. */
+    private var ox = 0f
+
+    // Mano: dove si trova ora ogni carta (scivolano al loro posto) e quella tenuta col dito.
+    private class Spot(var x: Float, var y: Float, val born: Long)
+    private val spots = HashMap<Int, Spot>()
+    private val slots = mutableListOf<Pair<RectF, Card>>()
+    private var handFrom: Pair<Float, Float>? = null
+    private var held: Card? = null
+    private var lifted = false
+    private var fingerX = 0f
+    private var fingerY = 0f
+    private var lastFrame = 0L
+    private var noId = -1
+    private var noAt = 0L
+
+    // Effetti del tavolo.
+    private var tint = CLASSIC[3]
+    private var shakeAt = -10000L
+    private var burstColor = GOLD
+    private var burstBig = false
+    private var pressed: RectF? = null
+    private class Say(val player: Int, val text: String, val at: Long)
+    private val says = mutableListOf<Say>()
 
     private class Button(val rect: RectF, val action: () -> Unit)
     private val buttons = mutableListOf<Button>()
@@ -135,11 +187,14 @@ class GameView(context: Context) : View(context) {
         invalidate()
     }
 
-    init { CardArt.backStyle = prefs.getInt("back", 0) }
+    init {
+        CardArt.backStyle = prefs.getInt("back", 0).let { if (it in 0..7 && progress.backOpen(it)) it else 0 }
+        CardArt.marks = prefs.getBoolean("marks", false)
+    }
 
     private fun now() = SystemClock.uptimeMillis()
 
-    fun pause() { running = false; removeCallbacks(botTurn); removeCallbacks(graceEnd) }
+    fun pause() { running = false; removeCallbacks(botTurn); removeCallbacks(graceEnd); store() }
     fun resume() { running = true; if (oneGrace) postDelayed(graceEnd, 2500) else schedule() }
 
     /** Tasto indietro: false se si può uscire dall'app. */
@@ -147,7 +202,9 @@ class GameView(context: Context) : View(context) {
         when {
             ask != Ask.NONE -> { ask = Ask.NONE; schedule() }
             screen == Screen.CUSTOM -> screen = Screen.CONFIG
-            screen == Screen.CONFIG || screen == Screen.SETTINGS || screen == Screen.STATS -> screen = Screen.MENU
+            screen == Screen.GOALS -> screen = Screen.STATS
+            screen == Screen.HELP -> { screen = helpFrom; schedule() }
+            screen == Screen.CONFIG || screen == Screen.SETTINGS || screen == Screen.STATS -> { wipeAsked = false; screen = Screen.MENU }
             screen == Screen.GAME -> if (game?.let { finished(it) } == true) screen = Screen.MENU else {
                 ask = Ask.QUIT
                 removeCallbacks(botTurn)
@@ -162,7 +219,7 @@ class GameView(context: Context) : View(context) {
 
     fun show(name: String) {
         screen = when (name) {
-            "config" -> Screen.CONFIG; "custom" -> Screen.CUSTOM; "settings" -> Screen.SETTINGS; "stats" -> Screen.STATS
+            "config" -> Screen.CONFIG; "custom" -> Screen.CUSTOM; "settings" -> Screen.SETTINGS; "stats" -> Screen.STATS; "goals" -> Screen.GOALS; "help" -> Screen.HELP
             else -> Screen.MENU
         }
         invalidate()
@@ -173,7 +230,16 @@ class GameView(context: Context) : View(context) {
         level = lvl.coerceIn(0, 2)
     }
 
+    fun debugCup(points: Int) { goal = points }
+
+    fun debugHold(up: Float) {
+        val (r, card) = slots.last { game?.canPlay(it.second) == true }
+        held = card; lifted = true; fingerX = r.centerX() - 60f; fingerY = r.centerY() - up
+    }
+
     fun startGame(m: Int) = start(m)
+
+    fun debugReload() { store(); restore() }
 
     /** Per le prove: il giocatore gioca l'ultima carta e vince. */
     fun debugWin() {
@@ -181,6 +247,11 @@ class GameView(context: Context) : View(context) {
         val last = Card(9999, g.top.color, Kind.NUMBER, 3)
         g.rig(List(g.players) { if (it == 0) listOf(last) else g.hands[it].toList() }, Card(9998, g.top.color, Kind.NUMBER, 5))
         act(g) { g.play(last) }
+    }
+
+    fun autoplaySome(moves: Int) {
+        val g = game ?: return
+        repeat(moves) { if (!finished(g)) act(g) { bot.move(g) } }
     }
 
     fun autoplayAll() {
@@ -191,38 +262,105 @@ class GameView(context: Context) : View(context) {
 
     // ---- partita ----
 
+    /** Con le mani enormi di "Senza pietà" i punti volano: il traguardo del torneo è più alto. */
+    private fun target(goal: Int = this.goal) = if (!rules().mercy) goal else when (goal) { 0 -> 0; 200 -> 500; else -> 1000 }
+
     private fun rules() = when (mode) { 0 -> Rules.CLASSIC; 1 -> Rules.NO_MERCY; else -> custom }
+
+    private fun store() {
+        val g = game ?: return
+        // Una partita finita non si riprende, un torneo ancora aperto sì.
+        saved = if (finished(g) && !(cup > 0 && cupWinner() < 0)) null else listOf(
+            mode, matchLevel, cup, scores.joinToString(","), looks.joinToString(","), NAMES.joinToString(","),
+            turns, drawnCards, maxHand, biggestHit, knockouts, if (recorded) 1 else 0, round, g.save(),
+        ).joinToString("|")
+        prefs.edit().putString("saved", saved).apply()
+    }
+
+    private fun restore() {
+        val f = saved?.split("|") ?: return
+        val g = try {
+            val g = Game.load(f[13])!!
+            mode = f[0].toInt(); matchLevel = f[1].toInt(); cup = f[2].toInt()
+            f[3].split(",").forEachIndexed { i, s -> scores[i] = s.toInt() }
+            looks = f[4].split(",").map { it.toInt() }.toIntArray()
+            NAMES = f[5].split(",").toTypedArray()
+            turns = f[6].toInt(); drawnCards = f[7].toInt(); maxHand = f[8].toInt(); biggestHit = f[9].toInt()
+            knockouts = f[10].toInt(); recorded = f[11] == "1"; round = f[12].toInt()
+            looks[0] = myLook
+            g
+        } catch (_: Exception) {
+            saved = null
+            prefs.edit().remove("saved").apply()
+            return
+        }
+        bot = Bot(matchLevel)
+        clearTable(g)
+        dealEnd = 0
+        message = if (g.turn == 0) "Tocca a te!" else "Tocca a ${NAMES[g.turn]}"
+        schedule()
+        invalidate()
+    }
+
+    private fun cupWinner() = if (cup == 0) -1 else (0 until (game?.players ?: 0)).firstOrNull { scores[it] >= cup } ?: -1
+
+    private fun clearTable(g: Game) {
+        game = g
+        screen = Screen.GAME
+        ask = Ask.NONE
+        said = false
+        finishedAt = 0
+        scroll = 0f
+        flights.clear(); pops.clear(); says.clear(); spots.clear()
+        held = null
+        lifted = false
+        handFrom = null
+        reward = null
+        lastHitter = -1
+        shownTop = g.top
+        tint = CLASSIC[g.color]
+        oneGrace = false
+        removeCallbacks(graceEnd)
+    }
 
     private fun start(m: Int) {
         mode = m
-        val g = Game(opponents + 1, rules())
+        matchLevel = level
+        cup = target()
+        scores.fill(0)
+        round = 1
         // Avversari a caso: il nome rispecchia sempre il sesso dell'avatar.
-        val faces = (1 until CardArt.looksCount).shuffled()
+        val faces = (0 until CardArt.looksCount).filter { it != myLook }.shuffled()
         val male = MALE_NAMES.shuffled().toMutableList()
         val female = FEMALE_NAMES.shuffled().toMutableList()
         looks = IntArray(6)
+        looks[0] = myLook
         val names = arrayOf("Tu", "", "", "", "", "")
         for (p in 1..opponents) {
             looks[p] = faces[p - 1]
             names[p] = if (CardArt.isFemale(looks[p])) female.removeAt(0) else male.removeAt(0)
         }
         NAMES = names
-        game = g
-        bot = Bot(level)
-        screen = Screen.GAME
-        ask = Ask.NONE
-        said = false
+        deal(Game(opponents + 1, rules()))
+    }
+
+    /** Nuova mano dello stesso torneo: restano avversari e punti. */
+    private fun nextRound() {
+        val g = game ?: return
+        round++
+        deal(Game(g.players, g.rules))
+    }
+
+    private fun deal(g: Game) {
+        bot = Bot(matchLevel)
+        clearTable(g)
         recorded = false
-        finishedAt = 0
         turns = 0
         drawnCards = 0
-        scroll = 0f
-        flights.clear()
-        shownTop = g.top
+        maxHand = HAND
+        biggestHit = 0
+        knockouts = 0
         message = "Tocca a te!"
-        pops.clear()
-        oneGrace = false
-        removeCallbacks(graceEnd)
         val t0 = now()
         dealStart = t0
         val total = g.players * HAND
@@ -248,7 +386,11 @@ class GameView(context: Context) : View(context) {
     private fun schedule() {
         removeCallbacks(botTurn)
         val g = game ?: return
-        if (running && !oneGrace && screen == Screen.GAME && ask != Ask.QUIT && !finished(g) && g.turn != 0) postDelayed(botTurn, max((2300 * spd).toLong(), dealEnd - now() + 900))
+        if (running && !oneGrace && screen == Screen.GAME && ask != Ask.QUIT && !finished(g) && g.turn != 0) {
+            // Dopo una carta normale si va svelti; se c'è una scritta grande si lascia il tempo di leggerla.
+            val read = (pops.maxOfOrNull { it.at } ?: 0L) + (POP * .75f).toLong() - now()
+            postDelayed(botTurn, max(max((1450 * spd).toLong(), read), dealEnd - now() + 900))
+        }
     }
 
     private fun playBot() {
@@ -262,6 +404,8 @@ class GameView(context: Context) : View(context) {
         val before = g.top
         val who = g.turn
         val wasRoulette = g.roulette
+        var hitter = if (g.pending > 0) lastHitter else -1
+        handFrom = deckX to centerY
         g.events.clear()
         move()
         flights.clear()
@@ -271,7 +415,14 @@ class GameView(context: Context) : View(context) {
         var delay = 0L
         for (e in g.events) when (e) {
             is Event.Played -> {
-                val (x, y) = seat(e.player)
+                val own = if (e.player == 0) spots.remove(e.card.id) else null
+                val (x, y) = own?.let { it.x to it.y } ?: seat(e.player)
+                if (e.card.kind.draw > 0) {
+                    hitter = e.player; lastHitter = e.player
+                    if (e.player != 0) say(e.player, SAY_GIVE, t + FLY.toLong(), 3)
+                }
+                burstColor = if (e.card.isWild) GOLD else CLASSIC[e.card.color]
+                burstBig = e.card.kind != Kind.NUMBER
                 flights += Flight(e.card, x, y, discardX, centerY, t, if (e.player == 0) 80f else 30f, 88f)
                 shownTop = before
                 landedAt = t + FLY.toLong()
@@ -287,24 +438,34 @@ class GameView(context: Context) : View(context) {
             }
             is Event.Drew -> {
                 fx("draw", delay)
+                if (e.count >= 2) {
+                    fx("hit", delay + 200, if (e.player == 0) android.view.HapticFeedbackConstants.LONG_PRESS else 0)
+                    if (e.player == 0) shakeAt = t + delay + 200 else if (!g.out[e.player]) say(e.player, SAY_HIT, t + delay + 500, 2)
+                }
+                if (hitter == 0 && e.player != 0) biggestHit = max(biggestHit, e.count)
                 val (x, y) = seat(e.player)
-                repeat(min(e.count, 8)) { flights += Flight(null, deckX, centerY, x, y, t + delay + it * 170L, 72f, if (e.player == 0) 80f else 30f) }
+                // Le mie carte pescate scivolano da sole dal mazzo alla mano.
+                if (e.player != 0) repeat(min(e.count, 8)) { flights += Flight(null, deckX, centerY, x, y, t + delay + it * 170L, 72f, 30f) }
                 if (e.count < 2) told += "${NAMES[e.player]}: +${e.count}"
                 if (e.count >= 2) setPop(if (e.player == 0) "PESCHI +${e.count}" else "${NAMES[e.player].uppercase()} PESCA +${e.count}", "", 0xFFFF5252.toInt(), t, false)
                 if (e.player == 0) drawnCards += e.count
             }
             is Event.Out -> {
+                if (hitter == 0 && e.player != 0) knockouts++
                 setPop(if (e.player == 0) "SEI FUORI!" else "${NAMES[e.player].uppercase()} È FUORI!", "", 0xFFFF5252.toInt(), t + delay + FLY.toLong(), false)
             }
             is Event.Swapped -> {
+                if (e.a == 0) handFrom = seat(e.b) else if (e.b == 0) handFrom = seat(e.a)
                 setPop("SCAMBIO!", "${NAMES[e.a]} ↔ ${NAMES[e.b]}", GOLD, t + delay + FLY.toLong(), false)
             }
-            is Event.Rotated -> {}
+            is Event.Rotated -> (0 until g.players).firstOrNull { !g.out[it] && g.next(it) == 0 }?.let { handFrom = seat(it) }
             is Event.Forgot -> {
+                if (e.player == 0) say((1 until g.players).filter { !g.out[it] }.random(), SAY_LAUGH, t + 300, 1)
                 setPop(if (e.player == 0) "NON HAI DETTO ONE!" else "${NAMES[e.player].uppercase()} SI È SCORDATO ONE!", "pesca 2 carte", 0xFFFF5252.toInt(), t, false)
             }
             is Event.Skipped -> {
                 fx("skip", delay + FLY.toLong() / 2)
+                if (e.player != 0) say(e.player, SAY_SKIP, t + delay + FLY.toLong(), 2)
                 setPop(if (e.player == 0) "SALTI!" else "${NAMES[e.player].uppercase()} SALTA!", "", GOLD, t + delay + FLY.toLong() / 2, false)
             }
             is Event.Won -> {}
@@ -315,6 +476,7 @@ class GameView(context: Context) : View(context) {
         for (e in g.events) if (e is Event.Played && g.rules.callOne && !g.out[e.player] && g.hands[e.player].size == 1 &&
             g.events.none { it is Event.Forgot && it.player == e.player } && (e.player != 0 || oneOk)) {
             setPop("THE ONE!", if (e.player == 0) "Tu" else NAMES[e.player], GOLD, t + FLY.toLong(), true)
+            if (e.player != 0) say(e.player, SAY_ONE, t + FLY.toLong() + POP.toLong(), 2)
             fx("one", FLY.toLong(), android.view.HapticFeedbackConstants.LONG_PRESS)
         }
         if (g.drawn != null && who == 0) told += "Gioca la carta pescata" + if (g.rules.drawUntil) "" else " o passa"
@@ -324,13 +486,24 @@ class GameView(context: Context) : View(context) {
             else -> "Tocca a ${NAMES[g.turn]}"
         }
         if (g.turn != who || g.turn != 0) said = false
+        maxHand = max(maxHand, g.hands[0].size)
         if (finished(g) && !recorded) {
+            if (cup > 0) {
+                // In un torneo la mano si conclude anche se sono fuori: qualcuno deve prendere i punti.
+                val quick = Bot(1)
+                while (!g.over) quick.move(g)
+                scores[g.winner] += g.roundPoints()
+            }
+            val done = progress.record(Result(g.winner == 0, mode, matchLevel, g.players - 1, turns, maxHand, biggestHit, knockouts, cupWinner() == 0))
+            reward = done
+            if (done.second.isNotEmpty()) fx("goal", 2300)
             recorded = true
             finishedAt = t
             fx(if (g.winner == 0) "win" else "lose", 900, android.view.HapticFeedbackConstants.LONG_PRESS)
             val key = if (g.winner == 0) "won$mode" else "lost$mode"
             prefs.edit().putInt(key, prefs.getInt(key, 0) + 1).apply()
         }
+        store()
         invalidate()
         schedule()
     }
@@ -361,9 +534,32 @@ class GameView(context: Context) : View(context) {
         pops += Pop(text, sub, color, start, big)
     }
 
+    /** Una battuta di un avversario, circa una volta su [every]. */
+    private fun say(p: Int, lines: List<String>, at: Long, every: Int) {
+        if (!ambient || (0 until every).random() != 0) return
+        says.removeAll { it.player == p }
+        says += Say(p, lines.random(), at)
+    }
+
+    /** Spiega perché la carta non si può giocare. */
+    private fun deny(g: Game, card: Card) {
+        noId = card.id
+        noAt = now()
+        fx("no")
+        message = when {
+            g.pending > 0 && !g.rules.stacking -> "Devi pescare"
+            g.pending > 0 -> "Rispondi con un + uguale o più alto"
+            g.drawn != null -> "Puoi giocare solo la carta pescata"
+            g.top.kind == Kind.NUMBER -> "Serve ${SUIT_NAMES[g.color].lowercase()} o un ${g.top.number}"
+            g.top.isWild -> "Serve una carta di colore ${SUIT_NAMES[g.color].lowercase()}"
+            else -> "Serve ${SUIT_NAMES[g.color].lowercase()} o lo stesso simbolo"
+        }
+    }
+
     private fun choose(card: Card) {
         val g = game ?: return
-        if (g.turn != 0 || now() < dealEnd || !g.canPlay(card)) return
+        if (g.turn != 0 || finished(g) || now() < dealEnd || g.roulette) return
+        if (!g.canPlay(card)) { deny(g, card); return }
         chosenCard = card
         chosenColor = -1
         if (card.isWild && card.kind != Kind.ROULETTE && g.hands[0].size > 1) ask = Ask.COLOR
@@ -396,14 +592,14 @@ class GameView(context: Context) : View(context) {
 
     // ---- pezzi di interfaccia ----
 
-    private val deckX get() = 108f
-    private val discardX get() = 216f
+    private val deckX get() = 122f
+    private val discardX get() = 230f
     private val centerY get() = h * .5f
 
     private fun seat(p: Int): Pair<Float, Float> {
         if (p == 0) return W / 2 to h - 120f
         val n = (game?.players ?: 2) - 1
-        val sy = h * .3f
+        val sy = max(h * .3f, 234f)
         val spots = when (n) {
             1 -> listOf(W / 2 to 104f)
             2 -> listOf(96f to 112f, W - 96f to 112f)
@@ -448,8 +644,8 @@ class GameView(context: Context) : View(context) {
 
     private fun switchRow(c: Canvas, r: RectF, name: String, hint: String, on: Boolean, action: () -> Unit) {
         panel(c, r)
-        CardArt.text(c, name, r.left + 16f, r.top + 22f, 16f, WHITE, align = Paint.Align.LEFT)
-        CardArt.text(c, hint, r.left + 16f, r.top + 43f, 11f, GREY, align = Paint.Align.LEFT)
+        CardArt.text(c, name, r.left + 16f, r.centerY() - 8f, 16f, WHITE, align = Paint.Align.LEFT)
+        CardArt.text(c, hint, r.left + 16f, r.centerY() + 12f, 11f, GREY, align = Paint.Align.LEFT)
         val tr = RectF(r.right - 66f, r.centerY() - 14f, r.right - 14f, r.centerY() + 14f)
         if (on) CardArt.gbox(c, tr, 14f, 0xFF2FD3BE.toInt(), 0xFF139A8A.toInt()) else CardArt.box(c, tr, 14f, 0xFF264A9E.toInt(), 1.5f, EDGE)
         CardArt.dot(c, if (on) tr.right - 14f else tr.left + 14f, tr.centerY(), 10f, Color.WHITE)
@@ -457,8 +653,8 @@ class GameView(context: Context) : View(context) {
     }
 
     private fun header(c: Canvas, title: String) {
-        CardArt.gbox(c, RectF(0f, 0f, W, 56f), 0f, PANEL_TOP, PANEL_BOT)
-        CardArt.box(c, RectF(0f, 55f, W, 56f), 0f, EDGE)
+        CardArt.gbox(c, RectF(-ox, 0f, W + ox, 56f), 0f, PANEL_TOP, PANEL_BOT)
+        CardArt.box(c, RectF(-ox, 55f, W + ox, 56f), 0f, EDGE)
         CardArt.icon(c, "back", 28f, 28f, 10f, WHITE)
         buttons += Button(RectF(0f, 0f, 64f, 56f)) { back() }
         CardArt.text(c, title, W / 2, 28f, 19f, WHITE)
@@ -478,17 +674,18 @@ class GameView(context: Context) : View(context) {
 
     private fun background(c: Canvas) {
         val g = android.graphics.LinearGradient(0f, 0f, 0f, h, 0xFF1B55E0.toInt(), 0xFF071A5C.toInt(), Shader.TileMode.CLAMP)
-        c.drawRect(0f, 0f, W, h, Paint().apply { shader = g })
+        c.drawRect(-ox, 0f, W + ox, h, Paint().apply { shader = g })
         val rays = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x12FFFFFF }
-        val ox = W / 2
+        val mid = W / 2
         val oy = h * .18f
-        for (i in 0 until 9) {
-            val a = Math.toRadians(i * 40.0 + 10)
-            val b = Math.toRadians(i * 40.0 + 28)
+        // Simmetrici rispetto al centro, così nessun raggio taglia lo schermo a metà.
+        for (i in 0 until 10) {
+            val a = Math.toRadians(i * 36.0 + 90 - 9)
+            val b = Math.toRadians(i * 36.0 + 90 + 9)
             c.drawPath(Path().apply {
-                moveTo(ox, oy)
-                lineTo(ox + (900 * cos(a)).toFloat(), oy + (900 * sin(a)).toFloat())
-                lineTo(ox + (900 * cos(b)).toFloat(), oy + (900 * sin(b)).toFloat()); close()
+                moveTo(mid, oy)
+                lineTo(mid + (900 * cos(a)).toFloat(), oy + (900 * sin(a)).toFloat())
+                lineTo(mid + (900 * cos(b)).toFloat(), oy + (900 * sin(b)).toFloat()); close()
             }, rays)
         }
         CardArt.glow(c, W / 2, h * .25f, 280f, 0x335C9BFF)
@@ -497,11 +694,15 @@ class GameView(context: Context) : View(context) {
     // ---- schermate ----
 
     override fun onDraw(c: Canvas) {
-        unit = width / W
+        unit = min(width / W, height / MIN_H)
         h = height / unit
+        ox = (width / unit - W) / 2
+        CardArt.density = unit
         buttons.clear()
+        slots.clear()
         c.save()
         c.scale(unit, unit)
+        c.translate(ox, 0f)
         background(c)
         when (screen) {
             Screen.MENU -> menu(c)
@@ -509,8 +710,12 @@ class GameView(context: Context) : View(context) {
             Screen.CUSTOM -> customScreen(c)
             Screen.SETTINGS -> settingsScreen(c)
             Screen.STATS -> statsScreen(c)
+            Screen.GOALS -> goalsScreen(c)
+            Screen.HELP -> helpScreen(c)
             Screen.GAME -> table(c)
         }
+        // Il bottone sotto il dito si illumina.
+        pressed?.let { p -> if (buttons.any { it.rect == p }) CardArt.box(c, p, min(p.height() * .28f, 20f), 0x33FFFFFF) }
         c.restore()
         if (ambient && (screen == Screen.MENU || screen == Screen.GAME)) postInvalidateOnAnimation()
     }
@@ -551,37 +756,105 @@ class GameView(context: Context) : View(context) {
         }
     }
 
+    private fun levelBar(c: Canvas, r: RectF, xp: Int) {
+        CardArt.box(c, r, r.height() / 2, 0x66000000)
+        val w = max(r.height(), r.width() * progress.part(xp))
+        CardArt.gbox(c, RectF(r.left, r.top, r.left + w, r.bottom), r.height() / 2, YELLOW[0], YELLOW[1])
+    }
+
     private fun menu(c: Canvas) {
-        roundIcon(c, 32f, 32f, "bars") { screen = Screen.STATS }
-        roundIcon(c, W - 32f, 32f, "gear") { screen = Screen.SETTINGS }
-        val fan = listOf(0 to 5, 1 to 7, 2 to 2, 3 to 9)
-        fan.forEachIndexed { i, (col, n) ->
+        // Il giocatore: volto, livello ed esperienza.
+        val who = RectF(14f, 12f, 214f, 56f)
+        CardArt.box(c, who, 22f, 0x66081A55, 1.5f, EDGE)
+        CardArt.dot(c, 37f, 34f, 20f, GOLD)
+        CardArt.avatar(c, myLook, 37f, 34f, 18f, 1)
+        CardArt.text(c, "Livello ${progress.level}", 66f, 26f, 14f, WHITE, align = Paint.Align.LEFT)
+        if (progress.streak >= 2) {
+            CardArt.icon(c, "bolt", 160f, 26f, 6f, GOLD)
+            CardArt.text(c, "${progress.streak} di fila", 168f, 26f, 10f, GOLD, align = Paint.Align.LEFT)
+        }
+        levelBar(c, RectF(66f, 38f, 200f, 46f), progress.xp)
+        buttons += Button(who) { screen = Screen.STATS }
+        roundIcon(c, W - 32f, 34f, "gear") { screen = Screen.SETTINGS }
+
+        val sway = if (ambient) sin(now() / 1300.0).toFloat() * 1.5f else 0f
+        listOf(0 to 5, 1 to 7, 2 to 2, 3 to 9).forEachIndexed { i, (col, n) ->
             c.save()
-            c.rotate((i - 1.5f) * 17f, W / 2, 140f)
-            CardArt.face(c, Card(9000 + i, col, Kind.NUMBER, n), RectF(W / 2 - 28f, 46f, W / 2 + 28f, 130f), false)
+            c.rotate((i - 1.5f) * (17f + sway), W / 2, 164f)
+            CardArt.face(c, Card(9000 + i, col, Kind.NUMBER, n), RectF(W / 2 - 28f, 68f, W / 2 + 28f, 152f), false)
             c.restore()
         }
-        logo(c, 154f, .8f)
+        logo(c, 172f, .8f)
 
-        val bottomTop = h - 214f
-        val first = 248f
-        val sp = ((bottomTop - first) / 3f).coerceIn(52f, 68f)
+        val resume = saved != null
+        val bottomTop = h - if (resume) 244f else 190f
+        val first = 266f
+        val sp = ((bottomTop - first) / 3f).coerceIn(52f, 70f)
         var y = first + max(0f, (bottomTop - first - 3 * sp) / 2f)
-        val subs = listOf("108 carte", "168 carte • Regole extra", "Personalizza le regole")
+        val subs = listOf("108 carte, le regole di sempre", "168 carte, +6, +10 e roulette", "Scegli tu le regole")
         val cols = listOf(BLUE, RED, GREEN)
         val icons = listOf("cards", "bolt", "gear")
         for (i in 0..2) {
             modeButton(c, RectF(24f, y, W - 24f, y + sp - 10f), MODES[i], subs[i], cols[i], icons[i], mode == i) { mode = i }
             y += sp
         }
-        CardArt.text(c, "Difficoltà", 24f, h - 202f, 13f, GREY, align = Paint.Align.LEFT)
-        chips(c, h - 190f)
-        val play = RectF(24f, h - 134f, W - 24f, h - 74f)
-        gloss(c, play, "GIOCA", YELLOW, 26f, null, false, DARK_TEXT) { screen = Screen.CONFIG }
+        if (resume) gloss(c, RectF(24f, h - 238f, W - 24f, h - 192f), "Continua la partita", GREEN, 18f, "play") { restore() }
+        chips(c, h - 182f)
+        val play = RectF(24f, h - 130f, W - 100f, h - 72f)
+        gloss(c, play, "GIOCA", YELLOW, 26f, null, false, DARK_TEXT) { start(mode) }
         CardArt.icon(c, "play", play.centerX() - 62f, play.centerY(), 11f, DARK_TEXT)
-        gloss(c, RectF(18f, h - 62f, 174f, h - 18f), "Statistiche", STEEL, 14f, "bars") { screen = Screen.STATS }
-        gloss(c, RectF(186f, h - 62f, 342f, h - 18f), "Impostazioni", STEEL, 14f, "gear") { screen = Screen.SETTINGS }
+        val opp = RectF(W - 90f, h - 130f, W - 24f, h - 72f)
+        gloss(c, opp, "", STEEL) { screen = Screen.CONFIG }
+        CardArt.icon(c, "people", opp.centerX(), opp.top + 19f, 9f, Color.WHITE)
+        CardArt.text(c, if (goal > 0) "$opponents · ${target()} pt" else "$opponents contro te", opp.centerX(), opp.bottom - 16f, 9.5f, Color.WHITE)
+        gloss(c, RectF(24f, h - 60f, 175f, h - 18f), "Statistiche", STEEL, 14f, "bars") { screen = Screen.STATS }
+        gloss(c, RectF(185f, h - 60f, W - 24f, h - 18f), "Traguardi ${progress.done}/${Progress.GOALS.size}", STEEL, 13f, "star") { screen = Screen.GOALS }
     }
+
+    private fun goalsScreen(c: Canvas) {
+        header(c, "Traguardi")
+        val step = ((h - 78f) / Progress.GOALS.size).coerceIn(48f, 58f)
+        Progress.GOALS.forEachIndexed { i, goal ->
+            val on = progress.has(i)
+            val r = RectF(16f, 66f + i * step, W - 16f, 66f + (i + 1) * step - 6f)
+            if (on) CardArt.gbox(c, r, 13f, 0xFF3A6BE0.toInt(), 0xFF2148A8.toInt(), 2f, GOLD) else CardArt.box(c, r, 13f, 0x66081A55, 1.5f, 0x666C93F5)
+            CardArt.dot(c, r.left + 27f, r.centerY(), 16f, if (on) GOLD else 0x55000000)
+            CardArt.icon(c, if (on) goal.icon else "lock", r.left + 27f, r.centerY(), 8f, if (on) DARK_TEXT else GREY)
+            CardArt.text(c, goal.name, r.left + 54f, r.centerY() - 8f, 14.5f, if (on) GOLD else WHITE, align = Paint.Align.LEFT)
+            CardArt.text(c, goal.hint, r.left + 54f, r.centerY() + 10f, 11f, GREY, align = Paint.Align.LEFT)
+        }
+    }
+
+    private fun helpScreen(c: Canvas) {
+        header(c, "Come si gioca")
+        val lines = listOf("Gioca una carta dello stesso colore, numero o simbolo.", "Toccala o trascinala verso il centro. Se non puoi, pesca.", "Con due carte premi THE ONE! prima di giocare.")
+        lines.forEachIndexed { i, s -> CardArt.text(c, s, W / 2, 76f + i * 17f, 12f, WHITE) }
+        val rows = listOf(
+            Card(0, 0, Kind.SKIP) to "Salta: il prossimo perde il turno",
+            Card(0, 2, Kind.REVERSE) to "Gira: si cambia verso; in due rigiochi",
+            Card(0, 3, Kind.DRAW2) to "Il prossimo pesca 2 e salta (c'è anche il +4)",
+            Card(0, WILD, Kind.WILD) to "Jolly: scegli il colore",
+            Card(0, WILD, Kind.WILD4) to "Scegli il colore e il prossimo pesca",
+            Card(0, 1, Kind.DISCARD_ALL) to "Scarti tutte le carte di quel colore",
+            Card(0, 0, Kind.SKIP_ALL) to "Saltano tutti: rigiochi subito",
+            Card(0, WILD, Kind.ROULETTE) to "Roulette: pesca finché esce il suo colore",
+            Card(0, 2, Kind.NUMBER, 7) to "0 e 7 speciali: con il 7 scambi la mano",
+            Card(0, 3, Kind.NUMBER, 0) to "0 e 7 speciali: con lo 0 le mani girano",
+            Card(0, WILD, Kind.WILD10) to "Accumulo: rispondi con un + uguale o più alto",
+        )
+        val step = ((h - 134f) / rows.size).coerceIn(48f, 60f)
+        rows.forEachIndexed { i, (card, s) ->
+            val y = 128f + i * step
+            val r = RectF(16f, y, W - 16f, y + step - 5f)
+            panel(c, r, 12f)
+            val ch = step - 11f
+            CardArt.face(c, card, RectF(r.left + 10f, y + 3f, r.left + 10f + ch / 1.5f, y + 3f + ch), false)
+            CardArt.text(c, s, r.left + 52f, r.centerY(), 11.8f, WHITE, align = Paint.Align.LEFT)
+        }
+    }
+
+    /** Volto di esempio per l'avversario [i], diverso dal mio. */
+    private fun face(i: Int) = (0 until CardArt.looksCount).filter { it != myLook }[i]
 
     private fun configScreen(c: Canvas) {
         header(c, "Nuova partita")
@@ -596,7 +869,7 @@ class GameView(context: Context) : View(context) {
             val on = i < opponents
             if (on) {
                 CardArt.dot(c, x, y, 25f, GOLD)
-                CardArt.avatar(c, i + 1, x, y, 22f, 0)
+                CardArt.avatar(c, face(i), x, y, 22f, 0)
             } else {
                 CardArt.dot(c, x, y, 22f, 0x33000000, 1.5f, EDGE)
                 CardArt.icon(c, "plus", x, y, 7f, GREY)
@@ -607,9 +880,13 @@ class GameView(context: Context) : View(context) {
         CardArt.text(c, "Difficoltà", 20f, 268f, 14f, GREY, align = Paint.Align.LEFT)
         segmented(c, RectF(16f, 280f, W - 16f, 318f), LEVELS.toList(), level) { level = it; prefs.edit().putInt("level", it).apply() }
 
+        CardArt.text(c, "Durata", 20f, 342f, 14f, GREY, align = Paint.Align.LEFT)
+        segmented(c, RectF(16f, 354f, W - 16f, 392f), CUPS.map { if (it == 0) "Una mano" else "A ${target(it)} punti" }, CUPS.indexOf(goal).coerceAtLeast(0)) { goal = CUPS[it]; prefs.edit().putInt("goal", goal).apply() }
+        CardArt.text(c, if (goal > 0) "Chi chiude prende i punti delle carte rimaste agli altri" else "Vince chi resta per primo senza carte", W / 2, 407f, 11.5f, GREY)
+
         val r = rules()
         val flags = listOf(r.bigDeck, r.stacking, r.sevenZero, r.drawUntil, r.mercy, r.callOne)
-        val rr = RectF(16f, 338f, W - 16f, 338f + 128f)
+        val rr = RectF(16f, 424f, W - 16f, 424f + 128f)
         panel(c, rr)
         CardArt.text(c, "Regole", rr.left + 16f, rr.top + 22f, 16f, WHITE, align = Paint.Align.LEFT)
         if (mode == 2) {
@@ -647,11 +924,18 @@ class GameView(context: Context) : View(context) {
             val lo = prefs.getInt("lost$i", 0)
             CardArt.text(c, MODES[i], rr.left + 16f, y0 + 24f, 16f, WHITE, align = Paint.Align.LEFT)
             CardArt.text(c, "Vinte $wi · Perse $lo", rr.right - 16f, y0 + 24f, 12.5f, GREY, align = Paint.Align.RIGHT)
-            val bar = RectF(rr.left + 16f, y0 + 44f, rr.right - 16f, y0 + 58f)
+            val bar = RectF(rr.left + 16f, y0 + 39f, rr.right - 16f, y0 + 51f)
             CardArt.box(c, bar, 7f, 0x44000000)
             if (wi + lo > 0) CardArt.gbox(c, RectF(bar.left, bar.top, bar.left + bar.width() * wi / (wi + lo), bar.bottom), 7f, GREEN[0], GREEN[1])
-            CardArt.text(c, if (wi + lo == 0) "nessuna partita" else "${wi * 100 / (wi + lo)}%", rr.left + 16f, y0 + 68f, 11f, GREY, align = Paint.Align.LEFT)
+            CardArt.text(c, if (wi + lo == 0) "nessuna partita" else "${wi * 100 / (wi + lo)}%", rr.left + 16f, y0 + 63f, 11f, GREY, align = Paint.Align.LEFT)
         }
+        val lr = RectF(16f, 466f, W - 16f, 548f)
+        panel(c, lr)
+        CardArt.text(c, "Livello ${progress.level}", lr.left + 16f, lr.top + 22f, 16f, GOLD, align = Paint.Align.LEFT)
+        CardArt.text(c, "${progress.xp - Progress.need(progress.level)} / ${Progress.need(progress.level + 1) - Progress.need(progress.level)} esperienza", lr.right - 16f, lr.top + 22f, 12f, GREY, align = Paint.Align.RIGHT)
+        levelBar(c, RectF(lr.left + 16f, lr.top + 36f, lr.right - 16f, lr.top + 48f), progress.xp)
+        CardArt.text(c, "Vittorie di fila: ${progress.streak} · Record: ${progress.best}", lr.left + 16f, lr.top + 65f, 12f, WHITE, align = Paint.Align.LEFT)
+        gloss(c, RectF(24f, h - 76f, W - 24f, h - 24f), "Traguardi ${progress.done}/${Progress.GOALS.size}", YELLOW, 18f, "star", true, DARK_TEXT) { screen = Screen.GOALS }
     }
 
     private fun customScreen(c: Canvas) {
@@ -672,7 +956,7 @@ class GameView(context: Context) : View(context) {
         val r = RectF(16f, y + 4f, W - 16f, y + 104f)
         panel(c, r)
         CardArt.text(c, "Numero avversari: $opponents", r.left + 16f, r.top + 24f, 16f, WHITE, align = Paint.Align.LEFT)
-        for (i in 0 until opponents) CardArt.avatar(c, i + 1, r.left + 38f + i * 46f, r.top + 66f, 18f, 0)
+        for (i in 0 until opponents) CardArt.avatar(c, face(i), r.left + 38f + i * 46f, r.top + 66f, 18f, 0)
         val px = r.right - 40f
         CardArt.dot(c, px, r.top + 66f, 17f, 0xFF2A3F63.toInt(), 1.5f, EDGE)
         CardArt.icon(c, "plus", px, r.top + 66f, 8f, WHITE)
@@ -715,33 +999,56 @@ class GameView(context: Context) : View(context) {
             vibe = !vibe
             prefs.edit().putBoolean("vibe", vibe).apply()
         }
-        val sp = RectF(16f, 246f, W - 16f, 322f)
+        switchRow(c, RectF(16f, 244f, W - 16f, 296f), "Simboli dei colori", "una forma diversa per ogni colore", CardArt.marks) {
+            CardArt.marks = !CardArt.marks
+            prefs.edit().putBoolean("marks", CardArt.marks).apply()
+        }
+        val sp = RectF(16f, 302f, W - 16f, 376f)
         panel(c, sp)
         CardArt.text(c, "Velocità del gioco", sp.left + 16f, sp.top + 20f, 16f, WHITE, align = Paint.Align.LEFT)
         segmented(c, RectF(sp.left + 10f, sp.top + 32f, sp.right - 10f, sp.top + 68f), listOf("Lenta", "Normale", "Veloce"), speed) {
             speed = it
             prefs.edit().putInt("speed", it).apply()
         }
-        val r = RectF(16f, 332f, W - 16f, 454f)
+        val r = RectF(16f, 382f, W - 16f, 476f)
         panel(c, r)
-        CardArt.text(c, "Dorso delle carte", r.left + 16f, r.top + 22f, 16f, WHITE, align = Paint.Align.LEFT)
-        for (i in 0..3) {
-            val x = r.left + 30f + i * 76f
-            val card = RectF(x, r.top + 38f, x + 50f, r.top + 113f)
-            if (i == CardArt.backStyle) CardArt.box(c, RectF(card).apply { inset(-5f, -5f) }, 12f, alpha(GOLD, 70), 2.5f, GOLD)
+        CardArt.text(c, "Dorso delle carte", r.left + 16f, r.top + 18f, 15f, WHITE, align = Paint.Align.LEFT)
+        for (i in 0..7) {
+            val x = r.left + 13f + i * 38.6f
+            val card = RectF(x, r.top + 34f, x + 32f, r.top + 82f)
+            if (i == CardArt.backStyle) CardArt.box(c, RectF(card).apply { inset(-3f, -3f) }, 7f, alpha(GOLD, 70), 2.5f, GOLD)
             val old = CardArt.backStyle
             CardArt.backStyle = i
             CardArt.back(c, card)
             CardArt.backStyle = old
-            buttons += Button(RectF(card).apply { inset(-5f, -5f) }) { CardArt.backStyle = i; prefs.edit().putInt("back", i).apply() }
+            if (progress.backOpen(i)) buttons += Button(RectF(card).apply { inset(-3f, -5f) }) { CardArt.backStyle = i; prefs.edit().putInt("back", i).apply() }
+            else {
+                CardArt.box(c, card, 5f, 0xB0081A55.toInt())
+                CardArt.icon(c, "lock", card.centerX(), card.centerY() - 7f, 6f, WHITE)
+                CardArt.text(c, "Liv. ${Progress.BACK_LEVEL[i]}", card.centerX(), card.centerY() + 11f, 9f, WHITE)
+            }
         }
-        gloss(c, RectF(16f, 470f, W - 16f, 518f), "Azzera statistiche", RED, 16f, null) {
-            val e = prefs.edit()
-            for (i in 0..2) e.putInt("won$i", 0).putInt("lost$i", 0)
-            e.apply()
+        val fr = RectF(16f, 482f, W - 16f, 552f)
+        panel(c, fr)
+        CardArt.text(c, "Il tuo volto", fr.left + 16f, fr.top + 17f, 15f, WHITE, align = Paint.Align.LEFT)
+        for (i in 0 until CardArt.looksCount) {
+            val x = fr.left + 21f + i * 31.8f
+            val y = fr.top + 47f
+            if (i == myLook) CardArt.dot(c, x, y, 16f, GOLD)
+            CardArt.avatar(c, i, x, y, 13.5f, 0)
+            buttons += Button(RectF(x - 15.9f, y - 20f, x + 15.9f, y + 20f)) { myLook = i; prefs.edit().putInt("look", i).apply() }
         }
-        CardArt.text(c, "Vinte ${wins()} · Perse ${losses()}", W / 2, 540f, 13f, GREY)
-        CardArt.text(c, "TheOne è un gioco originale, non affiliato a Mattel né a UNO.", W / 2, h - 24f, 10f, GREY)
+        gloss(c, RectF(16f, 562f, W - 16f, 602f), "Come si gioca", BLUE, 16f, "help") { helpFrom = Screen.SETTINGS; screen = Screen.HELP }
+        gloss(c, RectF(16f, 612f, W - 16f, 652f), if (wipeAsked) "Tocca ancora per confermare" else "Azzera statistiche", RED, 15f, null) {
+            if (wipeAsked) {
+                val e = prefs.edit()
+                for (i in 0..2) e.putInt("won$i", 0).putInt("lost$i", 0)
+                e.apply()
+                progress.resetStreaks()
+            }
+            wipeAsked = !wipeAsked
+        }
+        CardArt.text(c, "TheOne è un gioco originale, non affiliato a Mattel né a UNO.", W / 2, h - 18f, 10f, GREY)
     }
 
     private fun table(c: Canvas) {
@@ -754,14 +1061,21 @@ class GameView(context: Context) : View(context) {
         val pulse = if (ambient) .5f + .5f * sin(t / 230.0).toFloat() else .5f
 
         // Tavolo.
-        CardArt.gbox(c, RectF(-60f, 74f, W + 60f, h - 150f), 240f, 0xFF2D6FEA.toInt(), 0xFF1A45B8.toInt(), 3f, 0x66FFFFFF)
+        val shake = (t - shakeAt).toFloat()
+        val shaking = ambient && shake in 0f..450f
+        c.save()
+        if (shaking) c.translate(sin(shake / 18f) * 7f * (1 - shake / 450f), sin(shake / 25f) * 4f * (1 - shake / 450f))
+        // Il tavolo prende un velo del colore in gioco.
+        val want = if (g.roulette) Color.WHITE else CLASSIC[g.color]
+        tint = if (ambient) mix(tint, want, .07f) else want
+        CardArt.gbox(c, RectF(-60f, 74f, W + 60f, h - 150f), 240f, mix(0xFF2D6FEA.toInt(), tint, .2f), mix(0xFF1A45B8.toInt(), tint, .12f), 3f, mix(0xFF9DBBFA.toInt(), tint, .45f))
         CardArt.glow(c, W / 2, h * .48f, 200f, 0x30FFFFFF)
 
         // Barra in alto.
-        roundIcon(c, 32f, 32f, "back") { back() }
+        roundIcon(c, 32f, 32f, if (sound) "sound" else "mute") { sound = !sound; prefs.edit().putBoolean("sound", sound).apply() }
         roundIcon(c, W - 32f, 32f, "pause") { back() }
         val pill = RectF(W / 2 - 74f, 15f, W / 2 + 74f, 49f)
-        val title = if (done) "Partita finita" else "Turno: ${NAMES[g.turn]}"
+        val title = if (done) "Partita finita" else if (g.turn == 0) "Tocca a te!" else "Turno: ${NAMES[g.turn]}"
         if (mine) CardArt.gbox(c, pill, 17f, YELLOW[0], YELLOW[1], 2f, Color.WHITE) else CardArt.gbox(c, pill, 17f, PANEL_TOP, PANEL_BOT, 2f, EDGE)
         CardArt.text(c, title, W / 2, pill.centerY(), 16f, if (mine) DARK_TEXT else WHITE)
 
@@ -773,14 +1087,14 @@ class GameView(context: Context) : View(context) {
             if (active) CardArt.glow(c, x, y, 48f + pulse * 6f, 0xAAFFD23C.toInt())
             val mood = when { g.out[p] -> 3; count <= 2 -> 1; count >= 15 -> 2; else -> 0 }
             CardArt.dot(c, x, y, 29f, if (active) GOLD else EDGE, 2f, Color.WHITE)
-            CardArt.avatar(c, looks[p], x, y, 26f, mood)
+            CardArt.avatar(c, looks[p], x, y - (if (active && ambient) abs(sin(t / 260.0)).toFloat() * 3f else 0f), 26f, mood)
             if (!g.out[p] && count == 1) {
                 val bx = x + 22f
                 val by2 = y - 22f
                 c.drawPath(Path().apply { moveTo(bx, by2 - 11f); lineTo(bx + 11f, by2 + 9f); lineTo(bx - 11f, by2 + 9f); close() }, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GOLD })
                 CardArt.text(c, "!", bx, by2 + 3f, 12f, INK)
             }
-            CardArt.text(c, NAMES[p], x, y + 41f, 13f, WHITE)
+            CardArt.text(c, if (cup > 0) "${NAMES[p]} ${scores[p]}" else NAMES[p], x, y + 41f, 13f, if (cup > 0 && scores[p] == scores.max() && scores[p] > 0) GOLD else WHITE)
             if (g.out[p]) {
                 CardArt.text(c, "FUORI", x, y + 66f, 14f, 0xFFFF8A96.toInt())
             } else {
@@ -806,17 +1120,30 @@ class GameView(context: Context) : View(context) {
         val top = shownTop ?: g.top
         val halo = if (g.roulette) 0xFFFFFFFF.toInt() else CLASSIC[g.color]
         CardArt.glow(c, discardX, cy, 115f, alpha(halo, 0xB0))
+        ring(c, g, t, cy)
         val since = (t - landedAt).toFloat()
         if (since in 0f..500f) {
             val k = since / 500f
             CardArt.stroke(c, alpha(Color.WHITE, ((1 - k) * 180).toInt()), 4f)
             c.drawCircle(discardX, cy, 62f + k * 60f, CardArt.pen)
         }
+        if (ambient && since in 0f..700f) {
+            // Schegge del colore della carta appena caduta.
+            val k = since / 700f
+            val e = 1 - (1 - k) * (1 - k)
+            for (i in 0 until if (burstBig) 26 else 12) {
+                val a = i * 2.39996
+                val d = 58f + e * (if (burstBig) 95f else 50f) * (.6f + (i * .618f) % 1f * .6f)
+                val px = discardX + (cos(a) * d).toFloat()
+                val py = cy + (sin(a) * d).toFloat() + k * k * 30f
+                CardArt.dot(c, px, py, (1 - k) * (if (burstBig) 5.5f else 4f), if (i % 3 == 0) Color.WHITE else burstColor)
+            }
+        }
         val shownIdx = if (g.discard.lastOrNull() === top) g.discard.size - 1 else g.discard.size - 2
-        for ((n, ang) in listOf(2 to 13f, 1 to -9f)) {
+        for (n in 3 downTo 1) {
             val card = g.discard.getOrNull(shownIdx - n) ?: continue
             c.save()
-            c.rotate(ang, discardX, cy)
+            c.rotate((card.id * 37) % 31 - 15f, discardX, cy)
             val r = RectF(discardX - 44f, cy - 66f, discardX + 44f, cy + 66f)
             CardArt.face(c, card, r, false)
             CardArt.box(c, r, 13f, 0x55081224)
@@ -839,24 +1166,6 @@ class GameView(context: Context) : View(context) {
         CardArt.dot(c, chip.left + 16f, chip.centerY(), 6f, CLASSIC[g.color], 1.5f, Color.WHITE)
         CardArt.text(c, SUIT_NAMES[g.color], chip.left + 30f, chip.centerY(), 12f, WHITE, align = Paint.Align.LEFT)
 
-        // Freccia del giro, sopra le carte.
-        val rx = abs(deckX - discardX) / 2 + 6f
-        val ry = 30f
-        val ax = (deckX + discardX) / 2
-        val ay = cy - 78f
-        val dir = g.direction
-        CardArt.stroke(c, alpha(GOLD, 140 + (pulse * 100).toInt()), 4f)
-        c.drawArc(RectF(ax - rx, ay - ry, ax + rx, ay + ry), 200f, 140f, false, CardArt.pen)
-        val th = Math.toRadians(if (dir == 1) 340.0 else 200.0)
-        var tx = (-rx * sin(th)).toFloat()
-        var ty = (ry * cos(th)).toFloat()
-        if (dir == -1) { tx = -tx; ty = -ty }
-        c.save()
-        c.translate(ax + (rx * cos(th)).toFloat(), ay + (ry * sin(th)).toFloat())
-        c.rotate(Math.toDegrees(atan2(ty, tx).toDouble()).toFloat())
-        c.drawPath(Path().apply { moveTo(8f, 0f); lineTo(-5f, -7f); lineTo(-5f, 7f); close() }, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GOLD })
-        c.restore()
-
         if (g.pending > 0) {
             val bx = discardX - 50f
             val by2 = cy - 62f
@@ -867,10 +1176,11 @@ class GameView(context: Context) : View(context) {
 
         // Messaggio.
         val my = cy + 122f
-        CardArt.box(c, RectF(92f, my - 16f, W - 20f, my + 16f), 16f, 0xB3081A55.toInt(), 1.5f, EDGE)
+        CardArt.box(c, RectF(40f, my - 17f, W - 16f, my + 17f), 17f, 0xB3081A55.toInt(), 1.5f, EDGE)
         val hint = oneGrace || mine && g.rules.callOne && !said && (g.hands[0].size == 2 || g.hands[0].any { card -> card.kind == Kind.DISCARD_ALL && g.hands[0].count { it.color == card.color } == g.hands[0].size - 1 })
-        val shownMsg = if (oneGrace) "Premi THE ONE! subito!" else if (hint) "Premi THE ONE! e poi gioca" else message
-        CardArt.text(c, shownMsg, (92f + W - 20f) / 2, my, if (shownMsg.length > 26) 11.5f else 14f, if (hint) GOLD else WHITE)
+        val shownMsg = if (oneGrace) "Premi THE ONE! subito!" else if (hint) "Premi THE ONE! e poi gioca"
+            else if (mine && g.canTake && g.pending == 0 && t - noAt > 2500 && g.playable().isEmpty()) "Niente da giocare: pesca!" else message
+        CardArt.text(c, shownMsg, (74f + W - 16f) / 2, my, if (shownMsg.length > 26) 11.5f else 14f, if (hint) GOLD else WHITE)
 
         // Bottoni sotto la mano.
         val hand = g.hands[0]
@@ -904,6 +1214,10 @@ class GameView(context: Context) : View(context) {
         maxScroll = max(0f, span - (W - 24f))
         scroll = scroll.coerceIn(0f, maxScroll)
         val left = if (maxScroll > 0) 12f - scroll else (W - span) / 2
+        val ease = 1f - exp(-min(t - lastFrame, 60L) / 85f)
+        lastFrame = t
+        val fresh = spots.isEmpty()
+        var newCards = 0
         for (row in 0 until rows) {
             val first = row * perRow
             for (i in first until min(sorted.size, first + perRow)) {
@@ -911,34 +1225,63 @@ class GameView(context: Context) : View(context) {
                 val ok = mine && g.canPlay(card)
                 val cx = left + (i - first) * step + cw / 2
                 val dx = ((cx - W / 2) / (W / 2)).coerceIn(-1.3f, 1.3f)
-                val bob = if (ok && ambient) sin(t / 300.0 + i).toFloat() * 2.5f else 0f
                 val rowUp = (rows - 1 - row) * ch * .5f
-                val cyc = h - 66f - ch / 2 - rowUp - (if (ok) 16f else 0f) + dx * dx * 8f + bob
+                val cyc = h - 66f - ch / 2 - rowUp - (if (ok) 16f else 0f) + dx * dx * 8f
+                val slot = RectF(cx - cw / 2, cyc - ch / 2, cx + cw / 2, cyc + ch / 2)
+                slots += slot to card
+                buttons += Button(slot) { choose(card) }
+                // Ogni carta scivola verso il suo posto; quelle nuove partono dal mazzo.
+                val sp = spots.getOrPut(card.id) {
+                    val from = if (dealing || fresh) (W / 2 to cyc) else handFrom ?: (deckX to cy)
+                    Spot(from.first, from.second, if (dealing || fresh) t else t + (newCards++) * 110L)
+                }
+                if (held?.id == card.id && lifted) { sp.x = fingerX; sp.y = fingerY; continue }
+                if (!ambient) { sp.x = cx; sp.y = cyc }
+                if (t < sp.born) continue
+                sp.x += (cx - sp.x) * ease
+                sp.y += (cyc - sp.y) * ease
+                val bob = if (ok && ambient) sin(t / 300.0 + i).toFloat() * 2.5f else 0f
+                val no = if (card.id == noId && t - noAt < 350) sin((t - noAt) / 22.0).toFloat() * 5f * (1 - (t - noAt) / 350f) else 0f
                 c.save()
-                c.rotate(dx * 6f, cx, cyc)
-                val r = RectF(cx - cw / 2, cyc - ch / 2, cx + cw / 2, cyc + ch / 2)
+                c.translate(sp.x + no, sp.y + bob)
+                c.rotate(dx * 6f)
+                val r = RectF(-cw / 2, -ch / 2, cw / 2, ch / 2)
                 if (ok) CardArt.box(c, RectF(r).apply { inset(-4f, -4f) }, 15f, alpha(GOLD, 120 + (pulse * 100).toInt()), 2.5f, GOLD)
                 CardArt.face(c, card, r)
-                if (mine && !ok) CardArt.box(c, r, cw * .15f, 0x88101830.toInt())
+                if (mine && !ok) CardArt.box(c, r, cw * .15f, 0x6A0C1A48)
                 c.restore()
-                buttons += Button(RectF(cx - cw / 2, cyc - ch / 2, cx + cw / 2, cyc + ch / 2)) { choose(card) }
             }
         }
+        spots.keys.retainAll(hand.mapTo(HashSet()) { it.id })
 
         // Il mio avatar, con il numero di carte.
         val ax0 = 40f
-        val ay0 = h - 238f
+        val ay0 = my
         if (mine) CardArt.glow(c, ax0, ay0, 46f + pulse * 5f, 0xAAFFD23C.toInt())
         CardArt.dot(c, ax0, ay0, 25f, if (mine) GOLD else EDGE, 2f, Color.WHITE)
-        CardArt.avatar(c, 0, ax0, ay0, 22f, if (g.out[0]) 3 else if (hand.size <= 2) 1 else 0)
+        CardArt.avatar(c, myLook, ax0, ay0, 22f, if (g.out[0]) 3 else if (hand.size <= 2) 1 else 0)
         CardArt.dot(c, ax0 + 19f, ay0 + 17f, 11f, if (hand.size == 1) GOLD else 0xFFE24B4B.toInt(), 2f, Color.WHITE)
         CardArt.text(c, "${nShown}", ax0 + 19f, ay0 + 17f, if (nShown > 9) 10f else 12f, if (hand.size == 1) DARK_TEXT else Color.WHITE)
+
+        if (cup > 0) CardArt.text(c, "${scores[0]} punti", ax0, ay0 + 36f, 11.5f, GOLD)
+
+        // La carta tenuta col dito sta sopra a tutto.
+        held?.let { card ->
+            if (lifted) {
+                val go = downY - fingerY > PLAY_LIFT
+                val r = RectF(fingerX - 44f, fingerY - 66f, fingerX + 44f, fingerY + 66f)
+                if (g.canPlay(card)) CardArt.box(c, RectF(r).apply { inset(-4f, -4f) }, 16f, alpha(GOLD, if (go) 230 else 90), 2.5f, GOLD)
+                CardArt.face(c, card, r)
+            }
+        }
 
         // Carte in volo.
         var flying = false
         for (f in flights) {
             val k = ((t - f.start) / FLY).coerceIn(0f, 1f)
-            if (k >= 1f) continue
+            if (k >= 1f && f.card == null) continue
+            // La carta giocata resta giù finché non finisce tutto il giro, senza sparire.
+            if (k >= 1f) { if (shownTop !== g.top) shownTop = g.top; continue }
             flying = true
             if (t < f.start) continue
             val e = 1 - (1 - k) * (1 - k) * (1 - k)
@@ -951,6 +1294,20 @@ class GameView(context: Context) : View(context) {
             if (f.card == null) CardArt.back(c, r) else CardArt.face(c, f.card, r)
             c.restore()
         }
+        // Battute degli avversari.
+        says.removeAll { t - it.at > 1900 * spd }
+        for (s in says) {
+            val age = t - s.at
+            if (age < 0 || done) continue
+            val (sx, sy) = seat(s.player)
+            val half = CardArt.textWidth(s.text, 12.5f) / 2 + 14f
+            val low = sy < h * .25f
+            val k = min(1f, age / 160f) * min(1f, (1900 * spd - age) / 160f)
+            CardArt.bubble(c, s.text, sx.coerceIn(half + 4f, W - half - 4f), if (low) sy + 62f else sy - 52f, sx, if (low) sy + 34f else sy - 30f, k)
+        }
+        if (says.isNotEmpty() || shaking) postInvalidateOnAnimation()
+        c.restore()
+
         if (flying) postInvalidateOnAnimation() else if (flights.isNotEmpty()) {
             flights.clear()
             shownTop = g.top
@@ -986,10 +1343,33 @@ class GameView(context: Context) : View(context) {
         else if (ask != Ask.NONE || done) postInvalidateOnAnimation()
     }
 
+    /** Anello intorno al centro con frecce che scorrono nel verso del giro. */
+    private fun ring(c: Canvas, g: Game, t: Long, cy: Float) {
+        val mx = (deckX + discardX) / 2
+        val rx = 148f
+        val ry = 92f
+        CardArt.stroke(c, 0x2EFFFFFF, 9f)
+        c.drawOval(RectF(mx - rx, cy - ry, mx + rx, cy + ry), CardArt.pen)
+        val move = if (ambient) (t % 9000L) / 9000f * 360f else 0f
+        for (i in 0 until 12) {
+            if (i % 6 > 3) continue
+            val th = Math.toRadians((i * 30.0 + move) * g.direction)
+            val x = mx + (rx * cos(th)).toFloat()
+            val y = cy + (ry * sin(th)).toFloat()
+            val ang = Math.toDegrees(atan2(ry * cos(th) * g.direction, -rx * sin(th) * g.direction)).toFloat()
+            c.save()
+            c.translate(x, y)
+            c.rotate(ang)
+            CardArt.stroke(c, alpha(GOLD, 110 + (i % 6) * 45), 4f)
+            c.drawPath(Path().apply { moveTo(-4f, -7f); lineTo(4f, 0f); lineTo(-4f, 7f) }, CardArt.pen)
+            c.restore()
+        }
+    }
+
     private fun veil(c: Canvas, title: String, height: Float = 260f) {
         // Coperto il tavolo, restano attivi solo i bottoni del riquadro.
         buttons.clear()
-        CardArt.box(c, RectF(0f, 0f, W, h), 0f, 0xC0041044.toInt())
+        CardArt.box(c, RectF(-ox, 0f, W + ox, h), 0f, 0xC0041044.toInt())
         val r = RectF(24f, h * .3f, 336f, h * .3f + height)
         CardArt.gbox(c, r, 22f, PANEL_TOP, PANEL_BOT, 2.5f, EDGE)
         CardArt.text(c, title, W / 2, r.top + 34f, 21f, GOLD)
@@ -1000,16 +1380,19 @@ class GameView(context: Context) : View(context) {
         when {
             finished(g) -> if (t - finishedAt > 900) endScreen(c, g, t) else postInvalidateOnAnimation()
             ask == Ask.QUIT -> {
-                veil(c, "Pausa", 200f)
+                veil(c, "Pausa", 264f)
                 gloss(c, RectF(52f, top + 66f, 308f, top + 116f), "Continua", GREEN, 18f, null) { ask = Ask.NONE; schedule() }
-                gloss(c, RectF(52f, top + 130f, 308f, top + 180f), "Esci", RED, 18f, null) { ask = Ask.NONE; screen = Screen.MENU }
+                gloss(c, RectF(52f, top + 130f, 308f, top + 180f), "Come si gioca", BLUE, 18f, null) { ask = Ask.NONE; helpFrom = Screen.GAME; screen = Screen.HELP }
+                gloss(c, RectF(52f, top + 194f, 308f, top + 244f), "Salva ed esci", RED, 18f, null) { ask = Ask.NONE; store(); screen = Screen.MENU }
             }
             ask == Ask.COLOR || (g.roulette && g.turn == 0) -> {
                 veil(c, if (g.roulette) "Roulette: che colore?" else "Che colore?")
+                // Toccando fuori ci si ripensa.
+                if (!g.roulette) buttons += Button(RectF(-ox, 0f, W + ox, h)) { ask = Ask.NONE; chosenCard = null }
                 for (i in 0..3) {
                     val x = 40f + (i % 2) * 142f
                     val y = top + 66f + (i / 2) * 92f
-                    gloss(c, RectF(x, y, x + 140f, y + 80f), SUIT_NAMES[i], intArrayOf(lighter(CLASSIC[i], .2f), darker(CLASSIC[i], .3f)), 17f, null) {
+                    gloss(c, RectF(x, y, x + 140f, y + 80f), "${SUIT_NAMES[i]} · ${g.hands[0].count { it.color == i }}", intArrayOf(lighter(CLASSIC[i], .2f), darker(CLASSIC[i], .3f)), 17f, null) {
                         if (g.roulette) act(g) { g.spin(i) }
                         else { chosenColor = i; ask = Ask.NONE; commit(-1) }
                     }
@@ -1018,6 +1401,7 @@ class GameView(context: Context) : View(context) {
             ask == Ask.TARGET -> {
                 val others = (1 until g.players).filter { !g.out[it] }
                 veil(c, "Con chi scambi?", 80f + others.size * 46f)
+                buttons += Button(RectF(-ox, 0f, W + ox, h)) { ask = Ask.NONE; chosenCard = null }
                 others.forEachIndexed { i, p ->
                     val y = top + 58f + i * 46f
                     gloss(c, RectF(48f, y, 312f, y + 38f), "${NAMES[p]} · ${g.hands[p].size} carte", BLUE, 15f, null) { commit(p) }
@@ -1032,7 +1416,8 @@ class GameView(context: Context) : View(context) {
         val out = g.out[0]
         background(c)
         val cx = W / 2
-        val cy = 135f
+        val cy = 104f
+        val cupWho = cupWinner()
         // Raggi e alone.
         if (win) {
             c.save()
@@ -1053,37 +1438,90 @@ class GameView(context: Context) : View(context) {
         CardArt.glow(c, cx, cy, 170f, if (win) 0x88FFC93C.toInt() else 0x55E24B4B)
         if (win) {
             val s = 1f + if (ambient) sin(t / 400.0).toFloat() * .02f else 0f
-            CardArt.trophy(c, cx, cy + 6f, 135f * s)
+            CardArt.trophy(c, cx, cy + 2f, 100f * s)
         } else {
-            CardArt.avatar(c, looks[if (g.winner > 0) g.winner else 1], cx, cy, 58f, if (out) 3 else 1)
+            CardArt.avatar(c, looks[if (g.winner > 0) g.winner else 1], cx, cy, 52f, 1)
         }
-        val title = if (win) "VITTORIA!" else if (out) "SEI FUORI!" else "SCONFITTA"
-        val ty = 290f
-        val shader = if (win) CardArt.gold(ty, 46f) else null
-        CardArt.text(c, title, cx, ty, if (win) 46f else 40f, if (win) Color.WHITE else 0xFFFF7A86.toInt(), if (win) 0xFF7A1F10.toInt() else 0xFF3A0A12.toInt(), .2f, shader = shader, glow = if (win) 0xAAFF9A00.toInt() else 0)
-        if (!win && !out) CardArt.text(c, "Vince ${NAMES[g.winner]}", cx, ty + 36f, 16f, WHITE)
+        val title = when {
+            cupWho == 0 -> "CAMPIONE!"
+            cupWho > 0 -> "TORNEO PERSO"
+            win -> if (cup > 0) "MANO VINTA!" else "VITTORIA!"
+            out -> "SEI FUORI!"
+            else -> if (cup > 0) "MANO PERSA" else "SCONFITTA"
+        }
+        val ty = 208f
+        val size = if (title.length > 10) 36f else 42f
+        CardArt.text(c, title, cx, ty, size, if (win) Color.WHITE else 0xFFFF7A86.toInt(), if (win) 0xFF7A1F10.toInt() else 0xFF3A0A12.toInt(), .2f, shader = if (win) CardArt.gold(ty, size) else null, glow = if (win) 0xAAFF9A00.toInt() else 0)
+        val sub = when {
+            cup > 0 -> (if (win) "Prendi" else "${NAMES[g.winner]} prende") + " ${g.roundPoints()} punti"
+            win -> if (progress.streak >= 2) "${progress.streak} vittorie di fila!" else ""
+            g.winner > 0 -> "Vince ${NAMES[g.winner]}"
+            else -> "Hai raggiunto $MERCY_LIMIT carte"
+        }
+        CardArt.text(c, sub, cx, ty + 33f, 15f, WHITE)
 
-        val pr = RectF(24f, ty + 50f, W - 24f, ty + 50f + 4 * 40f + 12f)
-        panel(c, pr, 16f)
-        val rows = listOf(
-            Triple("cards", "Turni giocati", "$turns"),
-            Triple("plus", "Carte pescate", "$drawnCards"),
-            Triple("people", "Avversari", "$opponents"),
-            Triple("bars", "Difficoltà", LEVELS[level]),
-        )
-        rows.forEachIndexed { i, (icon, name, value) ->
-            val y = pr.top + 26f + i * 40f
-            CardArt.icon(c, icon, pr.left + 24f, y, 8f, 0xFF4A9BE8.toInt())
-            CardArt.text(c, name, pr.left + 46f, y, 15f, WHITE, align = Paint.Align.LEFT)
-            if (i == 3) {
-                CardArt.box(c, RectF(pr.right - 100f, y - 12f, pr.right - 14f, y + 12f), 12f, alpha(GOLD, 40), 1.5f, GOLD)
-                CardArt.text(c, value, pr.right - 57f, y, 13f, GOLD)
-            } else CardArt.text(c, value, pr.right - 18f, y, 17f, if (i == 0) GOLD else WHITE, align = Paint.Align.RIGHT)
-            if (i < 3) CardArt.box(c, RectF(pr.left + 16f, y + 20f, pr.right - 16f, y + 21f), 0f, EDGE)
+        val top = ty + 52f
+        var y = top
+        if (cup > 0) {
+            // Classifica del torneo.
+            val order = (0 until g.players).sortedByDescending { scores[it] }
+            val pr = RectF(24f, top, W - 24f, top + 28f + order.size * 26f)
+            panel(c, pr, 16f)
+            CardArt.text(c, "Mano $round · si vince a $cup", cx, pr.top + 16f, 12f, GREY)
+            order.forEachIndexed { i, p ->
+                val ry = pr.top + 40f + i * 26f
+                CardArt.avatar(c, looks[p], pr.left + 26f, ry, 11f, if (i == 0) 1 else 0)
+                CardArt.text(c, NAMES[p], pr.left + 46f, ry, 14f, if (p == 0) GOLD else WHITE, align = Paint.Align.LEFT)
+                val bar = RectF(pr.left + 116f, ry - 5f, pr.right - 56f, ry + 5f)
+                CardArt.box(c, bar, 5f, 0x55000000)
+                val w = bar.width() * min(1f, scores[p].toFloat() / cup)
+                if (w > 0) CardArt.box(c, RectF(bar.left, bar.top, bar.left + max(10f, w), bar.bottom), 5f, if (p == 0) GOLD else EDGE)
+                CardArt.text(c, "${scores[p]}", pr.right - 14f, ry, 14f, WHITE, align = Paint.Align.RIGHT)
+            }
+            y = pr.bottom
+        } else {
+            val pr = RectF(24f, top, W - 24f, top + 4 * 32f + 10f)
+            panel(c, pr, 16f)
+            val rows = listOf(
+                Triple("cards", "Turni giocati", "$turns"),
+                Triple("plus", "Carte pescate", "$drawnCards"),
+                Triple("bolt", "Colpo più grosso", if (biggestHit > 0) "+$biggestHit" else "–"),
+                Triple("people", "Avversari", "${g.players - 1} · ${LEVELS[matchLevel]}"),
+            )
+            rows.forEachIndexed { i, (icon, name, value) ->
+                val ry = pr.top + 21f + i * 32f
+                CardArt.icon(c, icon, pr.left + 24f, ry, 8f, 0xFF6FB4FF.toInt())
+                CardArt.text(c, name, pr.left + 46f, ry, 14.5f, WHITE, align = Paint.Align.LEFT)
+                CardArt.text(c, value, pr.right - 18f, ry, 15f, GOLD, align = Paint.Align.RIGHT)
+                if (i < 3) CardArt.box(c, RectF(pr.left + 16f, ry + 16f, pr.right - 16f, ry + 17f), 0f, 0x666C93F5)
+            }
+            y = pr.bottom
         }
-        val by = pr.bottom + 18f
-        gloss(c, RectF(24f, by, W - 24f, by + 50f), "Rivincita", BLUE, 18f, null) { start(mode) }
-        gloss(c, RectF(24f, by + 62f, W - 24f, by + 112f), "Menu principale", STEEL, 17f, null) { screen = Screen.MENU }
+
+        // Esperienza presa: la barra si riempie da sola.
+        reward?.let { (gain, fresh) ->
+            val k = if (ambient) ((t - finishedAt - 1300) / 1100f).coerceIn(0f, 1f) else 1f
+            val xp = progress.xp - gain + (gain * k).toInt()
+            val r = RectF(24f, y + 10f, W - 24f, y + 60f)
+            panel(c, r)
+            val up = progress.levelOf(xp) > progress.levelOf(progress.xp - gain)
+            CardArt.text(c, "Livello ${progress.levelOf(xp)}" + if (up) " · nuovo livello!" else "", r.left + 16f, r.top + 17f, 14f, if (up) GOLD else WHITE, align = Paint.Align.LEFT)
+            CardArt.text(c, "+$gain esperienza", r.right - 16f, r.top + 17f, 13f, GOLD, align = Paint.Align.RIGHT)
+            levelBar(c, RectF(r.left + 16f, r.top + 31f, r.right - 16f, r.top + 41f), xp)
+            y = r.bottom
+            if (fresh.isNotEmpty()) {
+                val b = RectF(24f, y + 8f, W - 24f, y + 48f)
+                CardArt.gbox(c, b, 14f, YELLOW[0], YELLOW[1], 2f, Color.WHITE)
+                CardArt.icon(c, "star", b.left + 24f, b.centerY(), 10f, DARK_TEXT)
+                val names = fresh.take(2).joinToString(" · ") { Progress.GOALS[it].name } + if (fresh.size > 2) " e altri ${fresh.size - 2}" else ""
+                CardArt.text(c, if (fresh.size == 1) "Traguardo sbloccato!" else "${fresh.size} traguardi sbloccati!", b.left + 44f, b.top + 13f, 11f, DARK_TEXT, align = Paint.Align.LEFT)
+                CardArt.text(c, names, b.left + 44f, b.top + 28f, 13f, DARK_TEXT, align = Paint.Align.LEFT)
+            }
+        }
+        val by = h - 126f
+        if (cup > 0 && cupWho < 0) gloss(c, RectF(24f, by, W - 24f, by + 50f), "Prossima mano", GREEN, 19f, "play") { nextRound() }
+        else gloss(c, RectF(24f, by, W - 24f, by + 50f), if (cup > 0) "Nuovo torneo" else "Rivincita", YELLOW, 19f, "play", false, DARK_TEXT) { start(mode) }
+        gloss(c, RectF(24f, by + 60f, W - 24f, by + 106f), "Menu principale", STEEL, 16f, null) { screen = Screen.MENU }
 
         if (win && ambient) for (i in 0 until 46) {
             val x = ((i * 0.6180339f) % 1f) * W + sin(t / 700.0 + i).toFloat() * 14f
@@ -1100,27 +1538,47 @@ class GameView(context: Context) : View(context) {
     // ---- tocco ----
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        val x = e.x / unit
+        val x = e.x / unit - ox
         val y = e.y / unit
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { downX = x; downY = y; lastX = x; dragging = false }
+            MotionEvent.ACTION_DOWN -> {
+                downX = x; downY = y; lastX = x; dragging = false; lifted = false
+                val g = game
+                held = if (screen == Screen.GAME && ask == Ask.NONE && g != null && !finished(g) && !oneGrace && g.turn == 0 && now() >= dealEnd)
+                    slots.lastOrNull { it.first.contains(x, y) }?.second else null
+                pressed = if (held == null) buttons.lastOrNull { it.rect.contains(x, y) }?.rect?.takeIf { it.width() < W && it.height() < 90f } else null
+                invalidate()
+            }
             MotionEvent.ACTION_MOVE -> {
-                if (screen == Screen.GAME && ask == Ask.NONE && downY > h - 200f && abs(x - downX) > 10f) dragging = true
-                if (dragging) {
-                    scroll = (scroll - (x - lastX)).coerceIn(0f, maxScroll)
-                    invalidate()
-                }
+                fingerX = x
+                fingerY = y
+                if (held != null && !dragging && !lifted && downY - y > 14f && downY - y > abs(x - downX)) lifted = true
+                if (!lifted && screen == Screen.GAME && ask == Ask.NONE && maxScroll > 0 && downY > h - 200f && abs(x - downX) > 10f) dragging = true
+                if (dragging) scroll = (scroll - (x - lastX)).coerceIn(0f, maxScroll)
+                if (dragging || abs(x - downX) > 16f || abs(y - downY) > 16f) pressed = null
+                if (dragging || lifted) invalidate()
                 lastX = x
             }
-            MotionEvent.ACTION_UP -> if (!dragging && abs(x - downX) < 16f && abs(y - downY) < 16f) {
-                // L'ultimo disegnato sta sopra.
-                val hit = buttons.lastOrNull { it.rect.contains(x, y) }
-                if (hit != null) {
-                    fx("tap", 0, android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-                    performClick()
-                    hit.action()
-                    invalidate()
+            MotionEvent.ACTION_CANCEL -> { held = null; lifted = false; pressed = null; invalidate() }
+            MotionEvent.ACTION_UP -> {
+                val card = held
+                val up = lifted
+                held = null
+                lifted = false
+                pressed = null
+                if (up && card != null) {
+                    // Trascinata abbastanza in alto: si gioca, altrimenti torna in mano.
+                    if (downY - y > PLAY_LIFT) choose(card)
+                } else if (!dragging && abs(x - downX) < 16f && abs(y - downY) < 16f) {
+                    // L'ultimo disegnato sta sopra.
+                    val hit = buttons.lastOrNull { it.rect.contains(x, y) }
+                    if (hit != null) {
+                        fx("tap", 0, android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                        performClick()
+                        hit.action()
+                    }
                 }
+                invalidate()
             }
         }
         return true

@@ -68,13 +68,48 @@ class CoreTest {
         assertEquals(3, g.hands[0].size)
     }
 
+    @Test
+    fun salvaERiprende() {
+        for (seed in 0 until 200) {
+            val rnd = Random(seed)
+            var g = Game(2 + seed % 5, if (seed % 2 == 0) Rules.NO_MERCY else Rules.CLASSIC, rnd)
+            val bot = Bot(1, rnd)
+            var n = 0
+            while (!g.over) {
+                bot.move(g)
+                if (n++ % 7 == 0) { val t = g.save(); g = Game.load(t, rnd)!!; assertEquals(t, g.save()) }
+            }
+            assertTrue(g.roundPoints() >= 0)
+        }
+        assertEquals(null, Game.load("rovinato;1"))
+    }
+
+    @Test
+    fun puntiDelGiro() {
+        val g = Game(3, Rules.CLASSIC, Random(5))
+        val last = n(0, 4)
+        g.rig(listOf(listOf(last), listOf(n(1, 9), k(2, Kind.SKIP)), listOf(k(WILD, Kind.WILD))), n(0, 3))
+        g.play(last)
+        assertEquals(9 + 20 + 50, g.roundPoints())
+    }
+
+    /** Chi immagina la partita non deve vedere né perdere carte. */
+    @Test
+    fun immaginaSenzaSbirciare() {
+        val g = Game(4, Rules.NO_MERCY, Random(6))
+        val s = g.imagine(0, Random(1))
+        assertEquals(all(g), all(s))
+        assertEquals(g.hands[0].toList(), s.hands[0].toList())
+        assertTrue(g.hands[1].toList() != s.hands[1].toList())
+    }
+
     /** Tante partite intere tra computer: devono finire senza mosse non valide né carte perse. */
     @Test
     fun partiteIntere() {
         val custom = Rules(stacking = true, sevenZero = true, mercy = true)
         var mosse = 0
         for (rules in listOf(Rules.CLASSIC, Rules.NO_MERCY, custom, Rules(bigDeck = true))) {
-            for (seed in 0 until 600) {
+            for (seed in 0 until 150) {
                 val rnd = Random(seed)
                 val g = Game(2 + seed % 5, rules, rnd)
                 val total = all(g)

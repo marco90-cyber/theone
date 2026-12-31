@@ -28,7 +28,7 @@ jobs:
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-          V: 0.1.${{ github.run_number }}
+          V: 0.2.${{ github.run_number }}
         run: |
           cp app/build/outputs/apk/release/app-release.apk "TheOne-$V.apk"
           gh release create "v$V" "TheOne-$V.apk" $(ls app/build/*.png 2>/dev/null || true) --title "TheOne $V" --notes "$(git log -1 --pretty=%B | head -1)" --target "$GITHUB_SHA"

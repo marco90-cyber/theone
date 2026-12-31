@@ -12,6 +12,9 @@ enum class Kind(val draw: Int = 0) {
 
 data class Card(val id: Int, val color: Int, val kind: Kind, val number: Int = -1) {
     val isWild get() = color == com.marco90.theone.WILD
+
+    /** Quanto vale se resta in mano a chi perde. */
+    val value get() = if (isWild) 50 else if (kind == Kind.NUMBER) number else 20
 }
 
 data class Rules(
@@ -30,6 +33,8 @@ data class Rules(
 
 const val MERCY_LIMIT = 25
 const val HAND = 7
+/** Punti per ogni avversario finito fuori. */
+const val OUT_POINTS = 100
 
 fun buildDeck(big: Boolean): List<Card> {
     val out = ArrayList<Card>()
@@ -65,7 +70,7 @@ sealed class Event {
     data class Won(val player: Int) : Event()
 }
 
-class Game(val players: Int, val rules: Rules, private val rnd: Random = Random.Default) {
+class Game(val players: Int, val rules: Rules, private val rnd: Random = Random.Default, empty: Boolean = false) {
     val hands = List(players) { mutableListOf<Card>() }
     val out = BooleanArray(players)
     private val pile = ArrayDeque<Card>()
@@ -91,18 +96,23 @@ class Game(val players: Int, val rules: Rules, private val rnd: Random = Random.
     val events = mutableListOf<Event>()
     private var idle = 0
 
+    /** Colore su cui ognuno ha dovuto pescare per ultimo: lo hanno visto tutti. */
+    val weak = IntArray(players) { -1 }
+
     val top get() = discard.last()
     val pileSize get() = pile.size
     val over get() = winner >= 0
 
     init {
         require(players in 2..6)
-        pile.addAll(buildDeck(rules.bigDeck).shuffled(rnd))
-        repeat(HAND) { for (p in 0 until players) hands[p] += pile.removeFirst() }
-        var first = pile.removeFirst()
-        while (first.kind != Kind.NUMBER) { pile.addLast(first); first = pile.removeFirst() }
-        discard += first
-        color = first.color
+        if (!empty) {
+            pile.addAll(buildDeck(rules.bigDeck).shuffled(rnd))
+            repeat(HAND) { for (p in 0 until players) hands[p] += pile.removeFirst() }
+            var first = pile.removeFirst()
+            while (first.kind != Kind.NUMBER) { pile.addLast(first); first = pile.removeFirst() }
+            discard += first
+            color = first.color
+        }
     }
 
     /** Solo per i test: stato su misura. */
@@ -110,6 +120,66 @@ class Game(val players: Int, val rules: Rules, private val rnd: Random = Random.
         hand.forEachIndexed { i, h -> hands[i].clear(); hands[i] += h }
         discard.clear(); discard += onTop; color = onTop.color
         if (deck.isNotEmpty()) { pile.clear(); pile.addAll(deck) }
+    }
+
+    /** Punti del giro: le carte rimaste agli altri, più un premio per chi è finito fuori. */
+    fun roundPoints(): Int = if (!over) 0 else
+        (0 until players).filter { it != winner }.sumOf { p -> if (out[p]) OUT_POINTS else hands[p].sumOf { it.value } }
+
+    /** Tutta la partita in una riga di testo, per riprenderla più tardi. */
+    fun save(): String {
+        fun ids(l: Collection<Card>) = l.joinToString(".") { it.id.toString() }
+        val r = rules
+        val bits = listOf(r.bigDeck, r.stacking, r.sevenZero, r.drawUntil, r.mercy, r.callOne).joinToString("") { if (it) "1" else "0" }
+        val n = listOf(turn, direction, color, pending, pendingMin, if (roulette) 1 else 0, drawn?.id ?: -1, winner, idle).joinToString(".")
+        return listOf(players.toString(), bits, n, hands.joinToString("/") { ids(it) }, out.joinToString("") { if (it) "1" else "0" }, ids(pile), ids(discard), weak.joinToString(".")).joinToString(";")
+    }
+
+    /**
+     * Una partita possibile vista da [me]: le sue carte sono vere, quelle nascoste
+     * (mani altrui e mazzo) sono rimescolate a caso, così il computer non sbircia.
+     */
+    fun imagine(me: Int, r: Random): Game {
+        val g = Game(players, rules, r, empty = true)
+        val hidden = ArrayList<Card>(pile)
+        for (p in 0 until players) if (p != me) hidden += hands[p]
+        hidden.shuffle(r)
+        var at = 0
+        for (p in 0 until players) {
+            if (p == me) g.hands[p] += hands[p] else { g.hands[p] += hidden.subList(at, at + hands[p].size); at += hands[p].size }
+            g.out[p] = out[p]
+            g.weak[p] = weak[p]
+        }
+        g.pile.addAll(hidden.subList(at, hidden.size))
+        g.discard += discard
+        g.turn = turn; g.direction = direction; g.color = color; g.pending = pending; g.pendingMin = pendingMin
+        g.roulette = roulette; g.drawn = drawn; g.winner = winner; g.idle = idle
+        return g
+    }
+
+    companion object {
+        /** Null se il testo è rovinato: meglio una partita persa che un'app che cade. */
+        fun load(s: String, rnd: Random = Random.Default): Game? = try {
+            val f = s.split(";")
+            val b = f[1].map { it == '1' }
+            val g = Game(f[0].toInt(), Rules(b[0], b[1], b[2], b[3], b[4], b[5]), rnd, empty = true)
+            val deck = buildDeck(b[0])
+            fun cards(t: String) = if (t.isEmpty()) emptyList() else t.split(".").map { deck[it.toInt()] }
+            val n = f[2].split(".").map { it.toInt() }
+            f[3].split("/").forEachIndexed { i, t -> g.hands[i].clear(); g.hands[i] += cards(t) }
+            f[4].forEachIndexed { i, ch -> g.out[i] = ch == '1' }
+            g.pile.clear(); g.pile.addAll(cards(f[5]))
+            g.discard.clear(); g.discard += cards(f[6])
+            f[7].split(".").forEachIndexed { i, t -> g.weak[i] = t.toInt() }
+            g.turn = n[0]; g.direction = n[1]; g.color = n[2]; g.pending = n[3]; g.pendingMin = n[4]
+            g.roulette = n[5] == 1; g.drawn = if (n[6] < 0) null else deck[n[6]]; g.winner = n[7]; g.idle = n[8]
+            val all = g.hands.flatten() + g.pile + g.discard
+            check(all.size == deck.size && all.distinct().size == deck.size)
+            check(g.turn in 0 until g.players && g.color in 0..3 && (g.over || !g.out[g.turn]))
+            g
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun canPlay(card: Card): Boolean {
@@ -170,10 +240,12 @@ class Game(val players: Int, val rules: Rules, private val rnd: Random = Random.
                     val mine = hands[me].toList()
                     hands[me].clear(); hands[me] += hands[target]
                     hands[target].clear(); hands[target] += mine
+                    val w = weak[me]; weak[me] = weak[target]; weak[target] = w
                     events += Event.Swapped(me, target)
                 } else if (card.number == 0) {
                     val old = alive().associateWith { hands[it].toList() }
                     old.forEach { (p, h) -> val q = next(p); hands[q].clear(); hands[q] += h }
+                    weak.fill(-1)
                     events += Event.Rotated(direction)
                 }
             }
@@ -222,6 +294,7 @@ class Game(val players: Int, val rules: Rules, private val rnd: Random = Random.
         check(canTake)
         if (pending > 0) { takePending(); return }
         val p = turn
+        weak[p] = color
         var n = 0
         var found: Card? = null
         while (true) {
@@ -270,6 +343,7 @@ class Game(val players: Int, val rules: Rules, private val rnd: Random = Random.
             hands[p] += c; got++
             checkMercy(p)
         }
+        if (got > 0 && !out[p]) weak[p] = -1
         events += Event.Drew(p, got)
     }
 

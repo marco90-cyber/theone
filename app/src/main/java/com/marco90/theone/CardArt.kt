@@ -1,5 +1,6 @@
 package com.marco90.theone
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -28,10 +29,40 @@ fun alpha(c: Int, a: Int) = (c and 0x00FFFFFF) or (a shl 24)
 /** Carte e pezzi di interfaccia, tutti disegnati a mano libera. */
 object CardArt {
     var backStyle = 0
-    val BACK_NAMES = arrayOf("Rosso", "Blu", "Verde", "Viola")
+    val BACK_NAMES = arrayOf("Rosso", "Blu", "Verde", "Viola", "Oro", "Notte", "Fuoco", "Arcobaleno")
+
+    /** Forme agli angoli per distinguere i colori anche senza vederli bene. */
+    var marks = false
+
+    /** Pixel per unità: se è zero le carte si disegnano sempre da capo. */
+    var density = 0f
+        set(v) { if (v != field) { field = v; cache.clear() } }
+
+    // Le carte costano tanto da disegnare: ognuna si prepara una volta e poi si riusa.
+    private val cache = object : LinkedHashMap<Int, Bitmap>(64, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Bitmap>) = size > 60
+    }
+    private val soft = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private const val PAD = .1f
+
+    private inline fun cached(c: Canvas, key: Int, r: RectF, base: Float, draw: (Canvas, RectF) -> Unit) {
+        val b = cache[key] ?: run {
+            val s = base * density
+            val pad = s * PAD
+            val bmp = Bitmap.createBitmap((s + 2 * pad).toInt() + 1, (s * 1.5f + 2 * pad).toInt() + 1, Bitmap.Config.ARGB_8888)
+            draw(Canvas(bmp), RectF(pad, pad, pad + s, pad + s * 1.5f))
+            cache[key] = bmp
+            bmp
+        }
+        val k = r.width() / (base * density)
+        val pad = r.width() * PAD
+        c.drawBitmap(b, null, RectF(r.left - pad, r.top - pad, r.left - pad + b.width * k, r.top - pad + b.height * k), soft)
+    }
     private val BACKS = arrayOf(
         intArrayOf(0xFFF0505A.toInt(), 0xFF8A1830.toInt()), intArrayOf(0xFF4A9BE8.toInt(), 0xFF1B3F86.toInt()),
         intArrayOf(0xFF2FCB86.toInt(), 0xFF0F6B49.toInt()), intArrayOf(0xFF9B6BFF.toInt(), 0xFF4A2A9E.toInt()),
+        intArrayOf(0xFFFFE27A.toInt(), 0xFFB06A00.toInt()), intArrayOf(0xFF34489C.toInt(), 0xFF070B26.toInt()),
+        intArrayOf(0xFFFFB52E.toInt(), 0xFFB3130B.toInt()), intArrayOf(0xFF8A5BFF.toInt(), 0xFF20B0C8.toInt()),
     )
     fun backColor(i: Int) = BACKS[i][0]
 
@@ -157,6 +188,57 @@ object CardArt {
 
     /** Dorso nero con ovale pieno del colore scelto e scritta The One dorata. */
     fun back(c: Canvas, r: RectF, shadow: Boolean = true) {
+        val small = r.width() < 44f
+        if (density <= 0f || r.width() > 100f) return drawBack(c, r, shadow, small)
+        val key = 100000 + backStyle * 4 + (if (shadow) 2 else 0) + (if (small) 1 else 0)
+        cached(c, key, r, if (small) 34f else 80f) { cv, q -> drawBack(cv, q, shadow, small) }
+    }
+
+    /** Disegni dentro l'ovale dei dorsi speciali. */
+    private fun backPattern(c: Canvas, oval: RectF, w: Float) {
+        if (backStyle < 4) return
+        val cx = oval.centerX()
+        val cy = oval.centerY()
+        c.save()
+        c.clipPath(Path().apply { addRoundRect(oval, oval.width() / 2f, oval.width() / 2f, Path.Direction.CW) })
+        when (backStyle) {
+            4 -> { // raggi d'oro
+                fill.color = 0x40FFFFFF
+                for (i in 0 until 12) {
+                    val a = Math.toRadians(i * 30.0)
+                    val b = Math.toRadians(i * 30.0 + 13)
+                    c.drawPath(Path().apply { moveTo(cx, cy); lineTo(cx + (w * cos(a)).toFloat(), cy + (w * sin(a)).toFloat()); lineTo(cx + (w * cos(b)).toFloat(), cy + (w * sin(b)).toFloat()); close() }, fill)
+                }
+            }
+            5 -> { // cielo stellato con luna
+                for (i in 0 until 22) dot(c, oval.left + oval.width() * ((i * .618f) % 1f), oval.top + oval.height() * ((i * .377f + .05f) % 1f), w * (if (i % 4 == 0) .017f else .009f), 0xDDFFFFFF.toInt())
+                dot(c, cx + w * .13f, cy - w * .36f, w * .085f, 0xFFFFF0B8.toInt())
+                dot(c, cx + w * .165f, cy - w * .385f, w * .075f, 0xFF27377D.toInt())
+            }
+            6 -> for ((n, col) in listOf(0xAAFF5A1E.toInt(), 0xBBFF8A1E.toInt(), 0xCCFFD23C.toInt()).withIndex()) { // fiamme
+                fill.color = col
+                val top = cy + w * (.06f + n * .14f)
+                c.drawPath(Path().apply {
+                    moveTo(oval.left, oval.bottom)
+                    for (i in 0..4) {
+                        val x = oval.left + oval.width() * i / 4f
+                        lineTo(x, top + w * .2f)
+                        if (i < 4) quadTo(x + oval.width() * .02f, top - w * (.1f + (i % 2) * .12f), x + oval.width() * .2f, top - w * (.16f + (i + n) % 2 * .14f))
+                    }
+                    lineTo(oval.right, oval.bottom); close()
+                }, fill)
+            }
+            else -> { // arcobaleno
+                val cols = intArrayOf(0xFFE8281E.toInt(), 0xFFFF8A1E.toInt(), 0xFFF5D800.toInt(), 0xFF2EA52E.toInt(), 0xFF1F8FE0.toInt(), 0xFF7A3FD0.toInt())
+                c.rotate(-24f, cx, cy)
+                val s = w * .24f
+                for (i in cols.indices) { fill.color = cols[i]; c.drawRect(cx - w, cy + (i - 3) * s, cx + w, cy + (i - 2) * s + 1f, fill) }
+            }
+        }
+        c.restore()
+    }
+
+    private fun drawBack(c: Canvas, r: RectF, shadow: Boolean, small: Boolean) {
         val w = r.width()
         val h = r.height()
         val rad = w * .15f
@@ -173,9 +255,10 @@ object CardArt {
         val cy = r.centerY()
         val oval = RectF(cx - w * .41f, cy - h * .38f, cx + w * .41f, cy + h * .38f)
         gbox(c, oval, oval.width() / 2f, lighter(BACKS[backStyle][0], .1f), BACKS[backStyle][1])
+        backPattern(c, oval, w)
         stroke(c, 0x55FFFFFF, w * .02f)
         c.drawOval(RectF(oval).apply { inset(w * .03f, w * .03f) }, line)
-        if (w >= 44f) {
+        if (!small) {
             val gold = 0xFFFFD23C.toInt()
             text(c, "The", cx, cy - w * .14f, w * .2f, gold, 0xFF3A1200.toInt(), .24f, shader = gold(cy - w * .14f, w * .2f))
             text(c, "One", cx, cy + w * .1f, w * .3f, gold, 0xFF3A1200.toInt(), .24f, shader = gold(cy + w * .1f, w * .3f))
@@ -224,6 +307,12 @@ object CardArt {
     }
 
     fun face(c: Canvas, card: Card, r: RectF, shadow: Boolean = true) {
+        if (density <= 0f || r.width() > 100f) return drawFace(c, card, r, shadow)
+        val key = ((card.color + 1) * 20 + card.kind.ordinal) * 48 + (card.number + 1) * 4 + (if (shadow) 2 else 0) + (if (marks) 1 else 0)
+        cached(c, key, r, 88f) { cv, q -> drawFace(cv, card, q, shadow) }
+    }
+
+    private fun drawFace(c: Canvas, card: Card, r: RectF, shadow: Boolean) {
         val w = r.width()
         val h = r.height()
         val rad = w * .15f
@@ -247,6 +336,12 @@ object CardArt {
             gbox(c, oval, oval.width() / 2f, lighter(main, .12f), darker(main, .12f))
             stroke(c, 0x66FFFFFF, w * .02f)
             c.drawOval(RectF(oval).apply { inset(w * .03f, w * .03f) }, line)
+        }
+        if (marks && !card.isWild) for (turn in 0..1) {
+            c.save()
+            c.rotate(turn * 180f, cx, cy)
+            shape(c, card.color, r.right - w * .19f, r.top + w * .19f, w * .075f, lighter(main, .25f))
+            c.restore()
         }
         symbol(c, card, cx, cy, w)
         index(c, card, r.left + w * .2f, r.top + w * .21f, w)
@@ -461,6 +556,27 @@ object CardArt {
         }
     }
 
+    /** Fumetto con una battuta; la punta guarda [tipX], [tipY]. */
+    fun bubble(c: Canvas, s: String, x: Float, y: Float, tipX: Float, tipY: Float, k: Float) {
+        font.textSize = 12.5f
+        val half = font.measureText(s) / 2 + 11f
+        c.save()
+        c.scale(k, k, tipX, tipY)
+        val up = if (tipY < y) -1f else 1f
+        for (pass in 0..1) {
+            fill.color = if (pass == 0) INK else Color.WHITE
+            val g = if (pass == 0) 2f else 0f
+            c.drawPath(Path().apply { moveTo(tipX, tipY + up * g * 1.5f); lineTo(tipX - 7f - g, y + up * 9f); lineTo(tipX + 7f + g, y + up * 9f); close() }, fill)
+            c.drawRoundRect(RectF(x - half - g, y - 13f - g, x + half + g, y + 13f + g), 13f + g, 13f + g, fill)
+        }
+        fill.color = Color.WHITE
+        c.drawPath(Path().apply { moveTo(tipX, tipY); lineTo(tipX - 7f, y + up * 9f); lineTo(tipX + 7f, y + up * 9f); close() }, fill)
+        text(c, s, x, y, 12.5f, INK)
+        c.restore()
+    }
+
+    fun textWidth(s: String, size: Float): Float { font.textSize = size; return font.measureText(s) }
+
     // ---- icone ----
 
     fun icon(c: Canvas, kind: String, x: Float, y: Float, s: Float, color: Int) {
@@ -505,6 +621,19 @@ object CardArt {
             "pause" -> { c.drawLine(x - s * .38f, y - s * .7f, x - s * .38f, y + s * .7f, line); c.drawLine(x + s * .38f, y - s * .7f, x + s * .38f, y + s * .7f, line) }
             "play" -> c.drawPath(Path().apply { moveTo(x - s * .5f, y - s * .8f); lineTo(x + s * .8f, y); lineTo(x - s * .5f, y + s * .8f); close() }, fill)
             "star" -> { val st = Path(); star(st, x, y, s, s * .45f, 5); c.drawPath(st, fill) }
+            "sound", "mute" -> {
+                c.drawPath(Path().apply {
+                    moveTo(x - s * .9f, y - s * .32f); lineTo(x - s * .5f, y - s * .32f); lineTo(x, y - s * .8f)
+                    lineTo(x, y + s * .8f); lineTo(x - s * .5f, y + s * .32f); lineTo(x - s * .9f, y + s * .32f); close()
+                }, fill)
+                if (kind == "mute") { c.drawLine(x + s * .35f, y - s * .3f, x + s * .95f, y + s * .3f, line); c.drawLine(x + s * .35f, y + s * .3f, x + s * .95f, y - s * .3f, line) }
+                else for (i in 1..2) c.drawArc(RectF(x - s * .35f * i, y - s * .42f * i, x + s * .47f * i, y + s * .42f * i), -50f, 100f, false, line)
+            }
+            "help" -> text(c, "?", x, y, s * 2.1f, color)
+            "lock" -> {
+                c.drawArc(RectF(x - s * .45f, y - s * .95f, x + s * .45f, y + s * .15f), 180f, 180f, false, line)
+                box(c, RectF(x - s * .7f, y - s * .4f, x + s * .7f, y + s * .8f), s * .18f, color)
+            }
             "cross" -> { c.drawLine(x - s * .6f, y - s * .6f, x + s * .6f, y + s * .6f, line); c.drawLine(x - s * .6f, y + s * .6f, x + s * .6f, y - s * .6f, line) }
             "minus" -> c.drawLine(x - s * .6f, y, x + s * .6f, y, line)
         }

@@ -24,17 +24,19 @@ data class Rules(
     val drawUntil: Boolean = false,
     val mercy: Boolean = false,
     val callOne: Boolean = true,
+    /** Il jolly +4 si gioca solo senza carte del colore in tavola (regola ufficiale classica). */
+    val strictFour: Boolean = false,
 ) {
     companion object {
-        val CLASSIC = Rules()
+        val CLASSIC = Rules(strictFour = true)
         val NO_MERCY = Rules(bigDeck = true, stacking = true, sevenZero = true, drawUntil = true, mercy = true)
     }
 }
 
 const val MERCY_LIMIT = 25
 const val HAND = 7
-/** Punti per ogni avversario finito fuori. */
-const val OUT_POINTS = 100
+/** Punti per ogni avversario finito fuori, come nelle regole ufficiali. */
+const val OUT_POINTS = 250
 
 fun buildDeck(big: Boolean): List<Card> {
     val out = ArrayList<Card>()
@@ -70,12 +72,13 @@ sealed class Event {
     data class Won(val player: Int) : Event()
 }
 
-class Game(val players: Int, val rules: Rules, private val rnd: Random = Random.Default, empty: Boolean = false) {
+/** [first] è chi comincia. */
+class Game(val players: Int, val rules: Rules, private val rnd: Random = Random.Default, empty: Boolean = false, first: Int = 0) {
     val hands = List(players) { mutableListOf<Card>() }
     val out = BooleanArray(players)
     private val pile = ArrayDeque<Card>()
     val discard = mutableListOf<Card>()
-    var turn = 0
+    var turn = first
         private set
     var direction = 1
         private set
@@ -108,10 +111,10 @@ class Game(val players: Int, val rules: Rules, private val rnd: Random = Random.
         if (!empty) {
             pile.addAll(buildDeck(rules.bigDeck).shuffled(rnd))
             repeat(HAND) { for (p in 0 until players) hands[p] += pile.removeFirst() }
-            var first = pile.removeFirst()
-            while (first.kind != Kind.NUMBER) { pile.addLast(first); first = pile.removeFirst() }
-            discard += first
-            color = first.color
+            var start = pile.removeFirst()
+            while (start.kind != Kind.NUMBER) { pile.addLast(start); start = pile.removeFirst() }
+            discard += start
+            color = start.color
         }
     }
 
@@ -130,7 +133,7 @@ class Game(val players: Int, val rules: Rules, private val rnd: Random = Random.
     fun save(): String {
         fun ids(l: Collection<Card>) = l.joinToString(".") { it.id.toString() }
         val r = rules
-        val bits = listOf(r.bigDeck, r.stacking, r.sevenZero, r.drawUntil, r.mercy, r.callOne).joinToString("") { if (it) "1" else "0" }
+        val bits = listOf(r.bigDeck, r.stacking, r.sevenZero, r.drawUntil, r.mercy, r.callOne, r.strictFour).joinToString("") { if (it) "1" else "0" }
         val n = listOf(turn, direction, color, pending, pendingMin, if (roulette) 1 else 0, drawn?.id ?: -1, winner, idle).joinToString(".")
         return listOf(players.toString(), bits, n, hands.joinToString("/") { ids(it) }, out.joinToString("") { if (it) "1" else "0" }, ids(pile), ids(discard), weak.joinToString(".")).joinToString(";")
     }
@@ -162,7 +165,7 @@ class Game(val players: Int, val rules: Rules, private val rnd: Random = Random.
         fun load(s: String, rnd: Random = Random.Default): Game? = try {
             val f = s.split(";")
             val b = f[1].map { it == '1' }
-            val g = Game(f[0].toInt(), Rules(b[0], b[1], b[2], b[3], b[4], b[5]), rnd, empty = true)
+            val g = Game(f[0].toInt(), Rules(b[0], b[1], b[2], b[3], b[4], b[5], b.getOrElse(6) { false }), rnd, empty = true)
             val deck = buildDeck(b[0])
             fun cards(t: String) = if (t.isEmpty()) emptyList() else t.split(".").map { deck[it.toInt()] }
             val n = f[2].split(".").map { it.toInt() }
@@ -186,6 +189,7 @@ class Game(val players: Int, val rules: Rules, private val rnd: Random = Random.
         if (over || roulette) return false
         drawn?.let { if (it.id != card.id) return false }
         if (pending > 0) return rules.stacking && card.kind.draw >= pendingMin
+        if (rules.strictFour && card.kind == Kind.WILD4) return hands[turn].none { it.color == color }
         if (card.isWild) return true
         if (card.color == color) return true
         val t = top
@@ -222,7 +226,7 @@ class Game(val players: Int, val rules: Rules, private val rnd: Random = Random.
             hands[me].removeAll(same)
             discard.addAll(discard.size - 1, same)
         }
-        if (hands[me].isEmpty()) { win(me); return }
+        if (hands[me].isEmpty()) { lastDraw(me, card); if (!over) win(me); return }
 
         var steps = 1
         when (card.kind) {
@@ -267,6 +271,20 @@ class Game(val players: Int, val rules: Rules, private val rnd: Random = Random.
         if (card.kind == Kind.ROULETTE) roulette = true
         // Senza accumulo la penalità si paga subito.
         if (pending > 0 && !rules.stacking) takePending()
+    }
+
+    /**
+     * Regola classica: se l'ultima carta è un "pesca", chi viene dopo pesca lo stesso
+     * e quelle carte contano nei punti. Con l'accumulo la mano finisce e basta.
+     */
+    private fun lastDraw(me: Int, card: Card) {
+        if (card.kind.draw == 0 || rules.stacking) return
+        if (card.kind == Kind.REVERSE4) {
+            // In due il "gira" ricadrebbe su chi ha appena chiuso.
+            if (alive().size == 2) return
+            direction = -direction
+        }
+        give(next(me), card.kind.draw)
     }
 
     /** Colore scelto da chi subisce la roulette: pesca finché non lo trova. */

@@ -48,6 +48,76 @@ class CoreTest {
         assertEquals(listOf(a), g.hands[0].toList())
     }
 
+    /** In due lo 0 è uno scambio; il 7 giocato come ultima carta fa vincere e basta. */
+    @Test
+    fun setteEZeroCasiParticolari() {
+        val g = Game(2, Rules.NO_MERCY, Random(2))
+        val zero = n(0, 0)
+        val a = n(1, 1)
+        val b = n(2, 2)
+        val c = n(3, 3)
+        g.rig(listOf(listOf(zero, a), listOf(b, c)), n(0, 5))
+        g.play(zero)
+        assertEquals(listOf(b, c), g.hands[0].toList())
+        assertEquals(listOf(a), g.hands[1].toList())
+        val h = Game(2, Rules.NO_MERCY, Random(2))
+        val seven = n(0, 7)
+        h.rig(listOf(listOf(seven), listOf(b, c)), n(0, 5))
+        h.play(seven, target = 1)
+        assertEquals(0, h.winner)
+        assertTrue(h.events.none { it is Event.Swapped })
+    }
+
+    /** Classica: il +4 si gioca solo senza carte del colore in tavola. */
+    @Test
+    fun jollyPiuQuattroSoloSeServe() {
+        val four = k(WILD, Kind.WILD4)
+        val g = Game(2, Rules.CLASSIC, Random(1))
+        g.rig(listOf(listOf(four, n(0, 1)), listOf(n(1, 1))), n(0, 3))
+        assertTrue(!g.canPlay(four))
+        // Stesso numero ma altro colore: si può.
+        g.rig(listOf(listOf(four, n(1, 3)), listOf(n(1, 1))), n(0, 3))
+        assertTrue(g.canPlay(four))
+        val free = Game(2, Rules(), Random(1))
+        free.rig(listOf(listOf(four, n(0, 1)), listOf(n(1, 1))), n(0, 3))
+        assertTrue(free.canPlay(four))
+    }
+
+    /** Classica: chiudendo con un "pesca" il prossimo pesca e quelle carte contano. */
+    @Test
+    fun ultimaCartaPesca() {
+        val two = k(0, Kind.DRAW2)
+        val g = Game(3, Rules.CLASSIC, Random(1))
+        g.rig(listOf(listOf(two), listOf(n(1, 1)), listOf(n(2, 2))), n(0, 3), listOf(n(1, 5), n(1, 6), n(1, 7)))
+        g.play(two)
+        assertEquals(0, g.winner)
+        assertEquals(3, g.hands[1].size)
+        assertEquals(1 + 5 + 6 + 2, g.roundPoints())
+        // Con l'accumulo la mano finisce subito.
+        val h = Game(3, Rules.NO_MERCY, Random(1))
+        h.rig(listOf(listOf(two), listOf(n(1, 1)), listOf(n(2, 2))), n(0, 3))
+        h.play(two)
+        assertEquals(1, h.hands[1].size)
+        // In due il "gira +4" non ricade su chi ha chiuso.
+        val rev = k(WILD, Kind.REVERSE4)
+        val r = Game(2, Rules(bigDeck = true), Random(1))
+        r.rig(listOf(listOf(rev), listOf(n(1, 1))), n(0, 3))
+        r.play(rev, chosen = 1)
+        assertEquals(0, r.winner)
+        assertEquals(0, r.hands[0].size)
+    }
+
+    @Test
+    fun cominciaChiTocca() {
+        val g = Game(4, Rules.CLASSIC, Random(1), first = 2)
+        assertEquals(2, g.turn)
+        assertEquals(2, Game.load(g.save())!!.turn)
+        // Una partita salvata con la versione prima (sei regole) si riapre.
+        val old = Game(3, Rules(), Random(1)).save().split(";").toMutableList()
+        old[1] = old[1].dropLast(1)
+        assertEquals(Rules(), Game.load(old.joinToString(";"))!!.rules)
+    }
+
     @Test
     fun fuoriAVenticinque() {
         val g = Game(2, Rules.NO_MERCY, Random(3))
@@ -57,6 +127,7 @@ class CoreTest {
         g.take()
         assertTrue(g.out[1])
         assertEquals(0, g.winner)
+        assertEquals(250, g.roundPoints())
     }
 
     @Test
@@ -108,10 +179,10 @@ class CoreTest {
     fun partiteIntere() {
         val custom = Rules(stacking = true, sevenZero = true, mercy = true)
         var mosse = 0
-        for (rules in listOf(Rules.CLASSIC, Rules.NO_MERCY, custom, Rules(bigDeck = true))) {
+        for (rules in listOf(Rules.CLASSIC, Rules.NO_MERCY, custom, Rules(bigDeck = true), Rules(bigDeck = true, mercy = true), Rules(stacking = true, strictFour = true, drawUntil = true))) {
             for (seed in 0 until 150) {
                 val rnd = Random(seed)
-                val g = Game(2 + seed % 5, rules, rnd)
+                val g = Game(2 + seed % 5, rules, rnd, first = seed % 2)
                 val total = all(g)
                 val bots = List(g.players) { Bot(it % 3, rnd) }
                 var steps = 0

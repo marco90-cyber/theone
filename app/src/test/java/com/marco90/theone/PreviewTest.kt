@@ -105,6 +105,8 @@ class PreviewTest {
         v.show("stats"); main.idleFor(Duration.ofMillis(50)); shot(v, "statistiche")
         v.show("goals"); main.idleFor(Duration.ofMillis(50)); shot(v, "traguardi")
         v.show("help"); main.idleFor(Duration.ofMillis(50)); shot(v, "comesigioca")
+        v.show("help2"); main.idleFor(Duration.ofMillis(50)); shot(v, "comesigioca-senzapieta")
+        v.firstPlayer = 0
         v.show("menu")
         v.debugSetup(5, 1)
         v.startGame(1)
@@ -132,5 +134,18 @@ class PreviewTest {
         v.debugWin()
         main.idleFor(Duration.ofMillis(3500))
         shot(v, "torneo")
+        // Scambio con il 7 e mani in giro con lo 0.
+        v.debugCup(0)
+        v.debugSetup(3, 1)
+        v.startGame(1)
+        main.idleFor(Duration.ofMillis(5000))
+        v.debugSpecial(7); main.idleFor(Duration.ofMillis(50)); shot(v, "scambio-scelta")
+        v.startGame(1)
+        main.idleFor(Duration.ofMillis(5000))
+        v.debugSpecial(7, 2); main.idleFor(Duration.ofMillis(900)); shot(v, "scambio-volo")
+        main.idleFor(Duration.ofMillis(900)); shot(v, "scambio")
+        v.startGame(1)
+        main.idleFor(Duration.ofMillis(5000))
+        v.debugSpecial(0, 1); main.idleFor(Duration.ofMillis(1800)); shot(v, "mani-in-giro")
     }
 }
